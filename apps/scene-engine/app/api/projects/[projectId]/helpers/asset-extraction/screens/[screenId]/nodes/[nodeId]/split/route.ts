@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { deleteNodeSplit } from '@/features/asset-extraction/store'
 
+// TODO(port:A-FN): DELETE: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function DELETE(
   _req: Request,
   { params }: { params: Promise<{ projectId: string; screenId: string; nodeId: string }> },

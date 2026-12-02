@@ -247,6 +247,7 @@ export function createPiAgentService(options: PiAgentServiceOptions): PiAgentSer
     broadcastAgentState()
   }
 
+  // TODO(port:A-CALLBACK): ensurePiAgentSession: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async function ensurePiAgentSession(workspace: AgentWorkspace, thinkingLevel: MainMenuAgentThinkingLevel) {
     if (agentSession && agentCwd === workspace.cwd && agentThinkingLevel === thinkingLevel) return agentSession
 
@@ -302,6 +303,7 @@ export function createPiAgentService(options: PiAgentServiceOptions): PiAgentSer
     }
   }
 
+  // TODO(port:A-CALLBACK): sendMessage: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async function sendMessage(request: MainMenuAgentPromptRequest): Promise<MainMenuAgentState> {
     const message = typeof request?.message === 'string' ? request.message.trim() : ''
     if (message.length === 0) throw new Error('Message is required')
@@ -335,6 +337,7 @@ export function createPiAgentService(options: PiAgentServiceOptions): PiAgentSer
     return getState()
   }
 
+  // TODO(port:A-CALLBACK): abort: it returns `getState()`, which may be a Promise
   async function abort(): Promise<MainMenuAgentState> {
     if (agentSession) await agentSession.abort()
     agentStatus = 'idle'
@@ -344,6 +347,7 @@ export function createPiAgentService(options: PiAgentServiceOptions): PiAgentSer
     return getState()
   }
 
+  // TODO(port:A-CALLBACK): reset: it returns `getState()`, which may be a Promise
   async function reset(): Promise<MainMenuAgentState> {
     disposeSession()
     agentMessages = []

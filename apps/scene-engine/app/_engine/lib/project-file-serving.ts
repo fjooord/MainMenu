@@ -3,8 +3,10 @@ import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { NextResponse } from 'next/server'
 import { resolveProjectPaths, safeResolveChild, type ProjectPaths } from '@/lib/project-paths'
+import { Schema } from "effect"
 
-type ProjectFileKind = 'assets' | 'modules' | 'fonts'
+const ProjectFileKind = Schema.Literals(["assets", "modules", "fonts"])
+type ProjectFileKind = typeof ProjectFileKind.Type
 
 function contentType(absPath: string) {
   switch (path.extname(absPath).toLowerCase()) {
@@ -64,6 +66,7 @@ function rootForKind(paths: ProjectPaths, kind: ProjectFileKind) {
   return paths.fontsRoot
 }
 
+// TODO(port:A-FN): projectFileResponse: it returns `NextResponse.json({ error: 'Project not found...`, which may be a Promise
 export async function projectFileResponse(
   projectId: string,
   kind: ProjectFileKind,

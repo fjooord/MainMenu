@@ -5,19 +5,21 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { NextResponse } from 'next/server'
 import { createProjectPaths, resolveProjectRootDescriptor } from '@/lib/project-paths'
+import { Schema } from "effect"
 
 const execFileAsync = promisify(execFile)
 const GIT_TIMEOUT_MS = 120_000
 const GIT_MAX_BUFFER = 1024 * 1024 * 8
 
-interface DeployMarker {
-  version: 1
-  projectId: string
-  sequence: number
-  deployedAt: string
-  source: 'scene-engine'
-  note: string
-}
+const DeployMarker = Schema.Struct({
+  version: Schema.mutableKey(Schema.Literal(1)),
+  projectId: Schema.mutableKey(Schema.String),
+  sequence: Schema.mutableKey(Schema.Number),
+  deployedAt: Schema.mutableKey(Schema.String),
+  source: Schema.mutableKey(Schema.Literal("scene-engine")),
+  note: Schema.mutableKey(Schema.String)
+})
+type DeployMarker = typeof DeployMarker.Type
 
 function isLocalHost(hostHeader: string | null) {
   if (!hostHeader) return false
@@ -36,6 +38,7 @@ function assertLocalRequest(req: Request) {
   )
 }
 
+// TODO(port:A-FN): git: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function git(root: string, args: string[]) {
   const { stdout } = await execFileAsync('git', ['-C', root, ...args], {
     timeout: GIT_TIMEOUT_MS,
@@ -63,6 +66,7 @@ function safeCommitMessage(projectId: string, requested: unknown, deployedAt: st
   return `deploy: ${projectId} ${deployedAt.replace(/\.\d{3}Z$/, 'Z')}`
 }
 
+// TODO(port:A-FN): readPreviousSequence: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function readPreviousSequence(markerFile: string) {
   if (!existsSync(markerFile)) return 0
   try {
@@ -73,6 +77,7 @@ async function readPreviousSequence(markerFile: string) {
   }
 }
 
+// TODO(port:A-FN): writeDeployMarker: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function writeDeployMarker(root: string, projectId: string) {
   const markerDir = path.join(root, 'ProjectSettings')
   const markerFile = path.join(markerDir, 'deployment.json')
@@ -96,6 +101,7 @@ async function writeDeployMarker(root: string, projectId: string) {
   }
 }
 
+// TODO(port:A-FN): hasUpstream: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function hasUpstream(root: string) {
   try {
     await git(root, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])
@@ -105,6 +111,7 @@ async function hasUpstream(root: string) {
   }
 }
 
+// TODO(port:A-FN): POST: it returns `NextResponse.json({ error: `Project not found...`, which may be a Promise
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ projectId: string }> },

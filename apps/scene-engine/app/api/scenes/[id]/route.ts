@@ -5,6 +5,7 @@ import { resolveProjectPaths } from '@/lib/project-paths'
 
 const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
+// TODO(port:A-FN): GET: it returns `NextResponse.json({ error: 'Invalid scene id'...`, which may be a Promise
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -27,6 +28,7 @@ export async function GET(
   })
 }
 
+// TODO(port:A-FN): PUT: it returns `NextResponse.json({ error: 'Invalid scene id'...`, which may be a Promise
 export async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> },

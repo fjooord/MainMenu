@@ -27,6 +27,7 @@ function rewriteStandaloneTextAsset(text: string): string {
   return next
 }
 
+// TODO(port:A-FN): addFileToZip: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function addFileToZip(
   zip: JSZip,
   absPath: string,
@@ -44,6 +45,7 @@ async function addFileToZip(
   options.manifest?.set(zipPath, buf.byteLength)
 }
 
+// TODO(port:A-FN): addDirToZip: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function addDirToZip(
   zip: JSZip,
   absDir: string,
@@ -104,6 +106,7 @@ function collectPublicReferences(value: unknown, refs: Set<string>) {
   }
 }
 
+// TODO(port:A-FN): collectPublicReferencesFromDir: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function collectPublicReferencesFromDir(absDir: string, refs: Set<string>) {
   const entries = await readdir(absDir, { withFileTypes: true })
   for (const entry of entries) {
@@ -235,6 +238,7 @@ ${cssLink}</head>
 `
 }
 
+// TODO(port:A-FN): addScenePageToZip: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function addScenePageToZip(input: {
   zip: JSZip
   projectPaths: ProjectPaths
@@ -272,6 +276,7 @@ async function addScenePageToZip(input: {
   )
 }
 
+// TODO(port:A-FN): copyRendererToZip: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function copyRendererToZip(zip: JSZip, absDir: string, zipDir: string) {
   const entries = await readdir(absDir, { withFileTypes: true })
   for (const entry of entries) {
@@ -286,6 +291,7 @@ async function copyRendererToZip(zip: JSZip, absDir: string, zipDir: string) {
   }
 }
 
+// TODO(port:A-FN): POST: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function POST(req: Request) {
   try {
     const selectedProjectId = new URL(req.url).searchParams.get('project')

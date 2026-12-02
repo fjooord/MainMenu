@@ -3,6 +3,7 @@ import { readAssetRegistry, writeAssetRegistry } from '@/lib/asset-library'
 import { defaultProjectId } from '@/lib/scenes'
 import type { AssetContainer } from '@/types/scene'
 
+// TODO(port:A-FN): PATCH: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> },

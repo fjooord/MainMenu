@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { discoverProjectFontAssets } from '@/lib/font-discovery'
 
+// TODO(port:A-FN): GET: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function GET(req: Request) {
   try {
     const projectId = new URL(req.url).searchParams.get('project')

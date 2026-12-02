@@ -4,6 +4,7 @@ import { listAssetLibrary } from '@/lib/asset-library'
 import { defaultProjectId } from '@/lib/scenes'
 import type { AssetType } from '@/types/scene'
 
+// TODO(port:A-FN): GET: it returns `NextResponse.json({ error: 'Missing projectId...`, which may be a Promise
 export async function GET(req: Request) {
   const url = new URL(req.url)
   const typeParam = url.searchParams.get('type')

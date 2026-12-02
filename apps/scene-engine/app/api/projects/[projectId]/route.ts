@@ -9,6 +9,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
+// TODO(port:A-FN): readManifest: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function readManifest(file: string): Promise<ProjectManifest | null> {
   try {
     return JSON.parse(await readFile(file, 'utf-8')) as ProjectManifest
@@ -50,6 +51,7 @@ function nextWebSettings(current: ProjectWebSettings | undefined, value: unknown
   return next
 }
 
+// TODO(port:A-FN): GET: it returns `NextResponse.json({ error: 'Invalid project i...`, which may be a Promise
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ projectId: string }> },
@@ -69,6 +71,7 @@ export async function GET(
   return NextResponse.json(project)
 }
 
+// TODO(port:A-FN): PATCH: it returns `NextResponse.json({ error: 'Invalid project i...`, which may be a Promise
 export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ projectId: string }> },

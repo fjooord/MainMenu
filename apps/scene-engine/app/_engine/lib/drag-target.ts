@@ -1,6 +1,7 @@
 import { resolveObject } from './path'
 import type { SceneJson, SceneObject } from '@/types/scene'
 
+// TODO(port:S-STRUCT) DragTarget stays a TypeScript type: it uses the imported type SceneObject.
 export interface DragTarget {
   path: string
   object: SceneObject

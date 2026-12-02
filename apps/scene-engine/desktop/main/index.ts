@@ -176,6 +176,7 @@ function probe(url: string): Promise<boolean> {
   })
 }
 
+// TODO(port:A-FN): waitForServer: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function waitForServer(url: string, timeoutMs = 30000) {
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
@@ -185,6 +186,7 @@ async function waitForServer(url: string, timeoutMs = 30000) {
   throw new Error(`Timed out waiting for local Next server at ${url}`)
 }
 
+// TODO(port:A-FN): ensureSeededDirectory: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function ensureSeededDirectory(source: string, target: string) {
   try {
     await fs.access(target)
@@ -195,11 +197,13 @@ async function ensureSeededDirectory(source: string, target: string) {
   }
 }
 
+// TODO(port:A-FN): replaceSymlink: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function replaceSymlink(target: string, linkPath: string) {
   await fs.rm(linkPath, { recursive: true, force: true })
   await fs.symlink(target, linkPath, 'dir')
 }
 
+// TODO(port:A-FN): appendServerLog: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function appendServerLog(logPath: string, prefix: string, chunk: Buffer) {
   const text = chunk
     .toString('utf-8')
@@ -210,6 +214,7 @@ async function appendServerLog(logPath: string, prefix: string, chunk: Buffer) {
   if (text) await fs.appendFile(logPath, text, 'utf-8')
 }
 
+// TODO(port:A-FN): createPackagedRuntime: it uses `appendServerLog` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 async function createPackagedRuntime(): Promise<RuntimeController> {
   const resourcesRuntime = path.join(process.resourcesPath, 'next-runtime')
   const sourceRuntime = path.join(resourcesRuntime, 'runtime')
@@ -288,6 +293,7 @@ function appInfo(): MainMenuAppInfo {
   }
 }
 
+// TODO(port:A-FN): createMainWindow: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function createMainWindow() {
   mainWindow = new BrowserWindow({
     title: PRODUCT_NAME,
@@ -325,6 +331,7 @@ async function createMainWindow() {
   await mainWindow.loadURL(runtime!.url)
 }
 
+// TODO(port:A-FN): boot: it uses `createMainWindow` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 async function boot() {
   app.setName(PRODUCT_NAME)
   app.setAboutPanelOptions({

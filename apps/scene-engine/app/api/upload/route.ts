@@ -22,6 +22,7 @@ function uniqueSlug(base: string, used: Set<string>): string {
   return `${base}-${index}`
 }
 
+// TODO(port:A-FN): POST: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function POST(req: Request) {
   try {
     const form = await req.formData()

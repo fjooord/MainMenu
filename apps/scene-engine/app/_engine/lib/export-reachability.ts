@@ -15,6 +15,7 @@ import type {
 
 const PUBLIC_FILE_REFERENCE_RE = /\/(?:assets|modules|fonts)\/[^"'()\s<>]+/g
 
+// TODO(port:S-STRUCT) ExportSceneFile stays a TypeScript type: it uses the imported type SceneJson.
 export interface ExportSceneFile {
   id: string
   name?: string
@@ -27,6 +28,7 @@ export interface ExportSceneFile {
   referencedPublicFiles?: string[]
 }
 
+// TODO(port:S-STRUCT) ExportGraph stays a TypeScript type: it uses the imported type ExportGraphSummary.
 export interface ExportGraph extends ExportGraphSummary {
   scenes: ExportSceneFile[]
   assetsRegistry: Record<string, AssetContainer>
@@ -75,6 +77,7 @@ function collectTextFontFamilies(value: unknown, families: Set<string>) {
   }
 }
 
+// TODO(port:A-FN): readModuleManifest: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function readModuleManifest(
   entry: ModuleEntry,
   projectPaths: ProjectPaths,
@@ -169,6 +172,7 @@ function flattenObjects(objects: SceneObject[] | undefined): SceneObject[] {
   return out
 }
 
+// TODO(port:A-FN): collectExportGraph: convertible: no await or throw in try, no runner in reach, no returned Promise
 export async function collectExportGraph(input: {
   projectPaths: ProjectPaths
   project: ProjectManifest

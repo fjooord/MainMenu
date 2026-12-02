@@ -7,6 +7,7 @@ import { defaultProjectId } from '@/lib/scenes'
 import { resolveProjectPaths } from '@/lib/project-paths'
 import type { AssetType } from '@/types/scene'
 
+// TODO(port:A-FN): GET: it returns `NextResponse.json({ error: 'Invalid asset typ...`, which may be a Promise
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ type: string }> },

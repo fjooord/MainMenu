@@ -5,6 +5,7 @@ import { discoverScenes } from '@/lib/scenes'
 import { PROJECT_ID_RE, resolveProjectPaths } from '@/lib/project-paths'
 import type { ProjectManifest, SceneJson, StageDef } from '@/types/scene'
 
+// TODO(port:A-FN): GET: it returns `NextResponse.json(scenes)`, which may be a Promise
 export async function GET(req: Request) {
   const projectId = new URL(req.url).searchParams.get('project')
   const scenes = discoverScenes(projectId)
@@ -34,6 +35,7 @@ function normalizeStage(stage: unknown): StageDef {
   return { width: 1440, height: 1080 }
 }
 
+// TODO(port:A-FN): readProjectManifest: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function readProjectManifest(file: string): Promise<ProjectManifest | null> {
   try {
     return JSON.parse(await readFile(file, 'utf-8')) as ProjectManifest
@@ -51,6 +53,7 @@ function uniqueGeneratedId(baseId: string, isTaken: (id: string) => boolean) {
   return null
 }
 
+// TODO(port:A-FN): POST: it returns `NextResponse.json({ error: 'Project not found...`, which may be a Promise
 export async function POST(req: Request) {
   const projectId = new URL(req.url).searchParams.get('project')
   const paths = resolveProjectPaths(projectId)

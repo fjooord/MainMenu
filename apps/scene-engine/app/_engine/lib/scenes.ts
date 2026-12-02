@@ -10,7 +10,9 @@ import {
   type ProjectLayout,
 } from '@/lib/project-paths'
 import type { WorkspaceCatalogDiagnostic } from '@/lib/workspace-catalog'
+import { Schema } from "effect"
 
+// TODO(port:S-STRUCT) ProjectDescriptor stays a TypeScript type: it uses the imported type ProjectSource.
 export interface ProjectDescriptor {
   id: string
   name: string
@@ -22,13 +24,15 @@ export interface ProjectDescriptor {
   description?: string
 }
 
-export interface SceneDescriptor {
-  id: string
-  name: string
-  objectCount: number
-  isEntry: boolean
-}
+export const SceneDescriptor = Schema.Struct({
+  id: Schema.mutableKey(Schema.String),
+  name: Schema.mutableKey(Schema.String),
+  objectCount: Schema.mutableKey(Schema.Number),
+  isEntry: Schema.mutableKey(Schema.Boolean)
+})
+export type SceneDescriptor = typeof SceneDescriptor.Type
 
+// TODO(port:S-STRUCT) ProjectDiscoveryWithDiagnostics stays a TypeScript type: it uses ProjectDescriptor, which stays a TypeScript type.
 export interface ProjectDiscoveryWithDiagnostics {
   projects: ProjectDescriptor[]
   diagnostics: WorkspaceCatalogDiagnostic[]

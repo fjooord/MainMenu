@@ -55,6 +55,7 @@ function toPublicUrl(baseUrl: string, relativeFile: string): string {
   return `${baseUrl}/${encoded}`
 }
 
+// TODO(port:A-FN): walkFonts: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function walkFonts(absDir: string, relDir = ''): Promise<string[]> {
   let entries
   try {
@@ -77,6 +78,7 @@ async function walkFonts(absDir: string, relDir = ''): Promise<string[]> {
   return files
 }
 
+// TODO(port:A-FN): discoverProjectFontAssets: convertible: no await or throw in try, no runner in reach, no returned Promise
 export async function discoverProjectFontAssets(
   projectId?: string | null,
   options: { urlMode?: 'logical' | 'project-api' } = {},

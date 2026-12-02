@@ -76,15 +76,18 @@ function splitJsonPath(projectId: string, screenId: string, splitId: string) {
   return path.join(splitDir(projectId, screenId, splitId), 'split.json')
 }
 
+// TODO(port:A-FN): readJson: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function readJson<T>(filePath: string): Promise<T> {
   return JSON.parse(await readFile(filePath, 'utf8')) as T
 }
 
+// TODO(port:A-FN): writeJson: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function writeJson(filePath: string, value: unknown) {
   await mkdir(path.dirname(filePath), { recursive: true })
   await writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
 }
 
+// TODO(port:A-FN): loadSplitWithPrompts: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function loadSplitWithPrompts(
   projectId: string,
   screenId: string,
@@ -117,6 +120,7 @@ function imageExtension(file: UploadedImageFile): string {
   throw new Error('Source image must be PNG, JPEG, or WebP.')
 }
 
+// TODO(port:A-FN): listProjects: it uses `readJson` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 export async function listProjects(): Promise<ProjectSummary[]> {
   const summaries: ProjectSummary[] = []
   for (const descriptor of discoverProjects()) {
@@ -134,12 +138,14 @@ export async function listProjects(): Promise<ProjectSummary[]> {
   return summaries
 }
 
+// TODO(port:A-FN): loadProject: it returns `readJson<ExtractionProject>(filePath)`, which may be a Promise
 export async function loadProject(projectId: string): Promise<ExtractionProject | null> {
   const filePath = projectJsonPath(projectId)
   if (!existsSync(filePath)) return null
   return readJson<ExtractionProject>(filePath)
 }
 
+// TODO(port:A-FN): ensureExtractionProject: it uses `loadProject` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 export async function ensureExtractionProject(projectId: string): Promise<ExtractionProject> {
   const existing = await loadProject(projectId)
   if (existing) return existing
@@ -159,6 +165,7 @@ export async function ensureExtractionProject(projectId: string): Promise<Extrac
   return project
 }
 
+// TODO(port:A-FN): loadScreen: it returns `readJson<ExtractionScreen>(filePath)`, which may be a Promise
 export async function loadScreen(
   projectId: string,
   screenId: string,
@@ -168,6 +175,7 @@ export async function loadScreen(
   return readJson<ExtractionScreen>(filePath)
 }
 
+// TODO(port:A-FN): loadNode: it returns `readJson<ExtractionNode>(filePath)`, which may be a Promise
 export async function loadNode(
   projectId: string,
   screenId: string,
@@ -178,6 +186,7 @@ export async function loadNode(
   return readJson<ExtractionNode>(filePath)
 }
 
+// TODO(port:A-FN): loadWorkspace: it uses `loadSplitWithPrompts` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 export async function loadWorkspace(
   projectId: string,
   screenId: string,
@@ -186,9 +195,11 @@ export async function loadWorkspace(
   const screen = await loadScreen(projectId, screenId)
   if (!project || !screen) return null
 
+  // TODO(port:A-CALLBACK): map callback: it returns `readJson<ExtractionNode>(nodeJsonPath(project...`, which may be a Promise
   const nodes = await Promise.all(
     screen.nodeOrder.map(async (nodeId) => readJson<ExtractionNode>(nodeJsonPath(projectId, screenId, nodeId))),
   )
+  // TODO(port:A-CALLBACK): map callback: it returns `loadSplitWithPrompts(projectId, screenId, spl...`, which may be a Promise
   const splits = await Promise.all(
     screen.splitOrder.map(async (splitId) => loadSplitWithPrompts(projectId, screenId, splitId)),
   )
@@ -196,6 +207,7 @@ export async function loadWorkspace(
   return { project, screen, nodes, splits }
 }
 
+// TODO(port:A-FN): createProject: it returns `ensureExtractionProject(match.id)`, which may be a Promise
 export async function createProject(name: string): Promise<ExtractionProject> {
   const match = discoverProjects().find((project) => project.name === name || project.id === name)
   if (!match) {
@@ -204,6 +216,7 @@ export async function createProject(name: string): Promise<ExtractionProject> {
   return ensureExtractionProject(match.id)
 }
 
+// TODO(port:A-FN): updateProjectName: it uses `loadProject` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 export async function updateProjectName(
   projectId: string,
   name: string,
@@ -223,6 +236,7 @@ export async function updateProjectName(
   return updated
 }
 
+// TODO(port:A-FN): createScreen: it awaits inside the operand of another await
 export async function createScreen(
   projectId: string,
   name: string,
@@ -291,6 +305,7 @@ export async function createScreen(
   return screen
 }
 
+// TODO(port:A-FN): createSplit: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function createSplit(input: {
   projectId: string
   screenId: string
@@ -307,6 +322,7 @@ export async function createSplit(input: {
   const instruction = input.instruction.trim()
   if (!instruction) throw new Error('Split instruction is required.')
 
+  // TODO(port:A-CALLBACK): map callback: it returns `readJson<ExtractionSplit>(splitJsonPath(input...`, which may be a Promise
   const existingSplits = await Promise.all(
     screen.splitOrder.map(async (splitId) =>
       readJson<ExtractionSplit>(splitJsonPath(input.projectId, input.screenId, splitId)),
@@ -436,6 +452,7 @@ export async function createSplit(input: {
   return workspace
 }
 
+// TODO(port:A-FN): draftSplitPrompts: it returns `draftSplitPromptsWithModel({ projectId: input...`, which may be a Promise
 export async function draftSplitPrompts(input: {
   projectId: string
   screenId: string
@@ -450,6 +467,7 @@ export async function draftSplitPrompts(input: {
   const instruction = input.instruction.trim()
   if (!instruction) throw new Error('Split instruction is required.')
 
+  // TODO(port:A-CALLBACK): map callback: it returns `readJson<ExtractionSplit>(splitJsonPath(input...`, which may be a Promise
   const splits = await Promise.all(
     screen.splitOrder.map(async (splitId) =>
       readJson<ExtractionSplit>(splitJsonPath(input.projectId, input.screenId, splitId)),
@@ -467,6 +485,7 @@ export async function draftSplitPrompts(input: {
   })
 }
 
+// TODO(port:A-FN): generateNodeSplitImages: it uses `loadSplitWithPrompts` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 export async function generateNodeSplitImages(input: {
   projectId: string
   screenId: string
@@ -477,6 +496,7 @@ export async function generateNodeSplitImages(input: {
   const parent = await loadNode(input.projectId, input.screenId, input.parentNodeId)
   if (!project || !screen || !parent) throw new Error('Project, screen, or parent node was not found.')
 
+  // TODO(port:A-CALLBACK): map callback: it returns `loadSplitWithPrompts(input.projectId, input.s...`, which may be a Promise
   const splits = await Promise.all(
     screen.splitOrder.map(async (splitId) => loadSplitWithPrompts(input.projectId, input.screenId, splitId)),
   )
@@ -533,6 +553,7 @@ export async function generateNodeSplitImages(input: {
   return workspace
 }
 
+// TODO(port:A-FN): setNodeFinal: it uses `loadNode` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 export async function setNodeFinal(input: {
   projectId: string
   screenId: string
@@ -552,6 +573,7 @@ export async function setNodeFinal(input: {
   return updated
 }
 
+// TODO(port:A-FN): deleteNodeSplit: it uses `readJson` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 export async function deleteNodeSplit(input: {
   projectId: string
   screenId: string
@@ -562,6 +584,7 @@ export async function deleteNodeSplit(input: {
   const parent = await loadNode(input.projectId, input.screenId, input.parentNodeId)
   if (!project || !screen || !parent) throw new Error('Project, screen, or parent node was not found.')
 
+  // TODO(port:A-CALLBACK): map callback: it returns `readJson<ExtractionSplit>(splitJsonPath(input...`, which may be a Promise
   const splits = await Promise.all(
     screen.splitOrder.map(async (splitId) =>
       readJson<ExtractionSplit>(splitJsonPath(input.projectId, input.screenId, splitId)),
@@ -624,6 +647,7 @@ export async function deleteNodeSplit(input: {
   return workspace
 }
 
+// TODO(port:A-FN): resolveNodeImage: it uses `loadNode` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 export async function resolveNodeImage(
   projectId: string,
   screenId: string,
@@ -644,6 +668,7 @@ export async function resolveNodeImage(
   return { filePath, contentType }
 }
 
+// TODO(port:A-FN): touchProjectScreen: it uses `loadProject` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 async function touchProjectScreen(projectId: string, screenId: string, timestamp: string) {
   const project = await loadProject(projectId)
   if (!project) return
@@ -680,6 +705,7 @@ function defaultCatalogSuggestions(): CatalogSuggestion[] {
   ]
 }
 
+// TODO(port:A-FN): runSplitImageEdits: it uses `editImageWithOpenAI` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 async function runSplitImageEdits(input: {
   sourceImagePath: string
   targetPrompt: string
@@ -738,6 +764,7 @@ async function runSplitImageEdits(input: {
   }
 }
 
+// TODO(port:A-FN): editImageWithOpenAI: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function editImageWithOpenAI(input: {
   sourceImagePath: string
   prompt: string
@@ -800,6 +827,7 @@ async function editImageWithOpenAI(input: {
   }
 }
 
+// TODO(port:A-FN): draftSplitPromptsWithModel: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function draftSplitPromptsWithModel(input: {
   projectId: string
   screenId: string

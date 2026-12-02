@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server'
 import { discoverProjectFontAssets } from '@/lib/font-discovery'
 import { resolveProjectPaths } from '@/lib/project-paths'
 
+// TODO(port:A-FN): GET: it returns `NextResponse.json({ error: 'Project not found...`, which may be a Promise
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ projectId: string; registry: string }> },

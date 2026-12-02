@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createScreen, type UploadedImageFile } from '@/features/asset-extraction/store'
 
+// TODO(port:A-FN): POST: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ projectId: string }> },

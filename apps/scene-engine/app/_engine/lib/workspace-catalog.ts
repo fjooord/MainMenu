@@ -1,46 +1,53 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { Schema } from "effect"
 
 export const WORKSPACE_CATALOG_ENV = 'SCENE_ENGINE_WORKSPACE_CATALOG'
 export const DEFAULT_WORKSPACE_CATALOG = 'workspace.catalog.json'
 
 const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
-export interface WorkspaceCatalogProject {
-  id: string
-  name?: string
-  root: string
-  enabled?: boolean
-  description?: string
-}
+export const WorkspaceCatalogProject = Schema.Struct({
+  id: Schema.mutableKey(Schema.String),
+  name: Schema.mutableKey(Schema.optionalKey(Schema.String)),
+  root: Schema.mutableKey(Schema.String),
+  enabled: Schema.mutableKey(Schema.optionalKey(Schema.Boolean)),
+  description: Schema.mutableKey(Schema.optionalKey(Schema.String))
+})
+export type WorkspaceCatalogProject = typeof WorkspaceCatalogProject.Type
 
-interface WorkspaceCatalogFile {
-  version?: number
-  activeProjectId?: string
-  projects?: WorkspaceCatalogProject[]
-}
+const WorkspaceCatalogFile = Schema.Struct({
+  version: Schema.mutableKey(Schema.optionalKey(Schema.Number)),
+  activeProjectId: Schema.mutableKey(Schema.optionalKey(Schema.String)),
+  projects: Schema.mutableKey(Schema.optionalKey(Schema.mutable(Schema.Array(WorkspaceCatalogProject))))
+})
+type WorkspaceCatalogFile = typeof WorkspaceCatalogFile.Type
 
-export interface WorkspaceCatalogProjectRecord extends WorkspaceCatalogProject {
-  catalogPath: string
-  root: string
-}
+export const WorkspaceCatalogProjectRecord = Schema.Struct({
+  ...WorkspaceCatalogProject.fields,
+  catalogPath: Schema.mutableKey(Schema.String),
+  root: Schema.mutableKey(Schema.String)
+})
+export type WorkspaceCatalogProjectRecord = typeof WorkspaceCatalogProjectRecord.Type
 
-export interface WorkspaceCatalogDiagnostic {
-  level: 'warning' | 'error'
-  code: string
-  message: string
-  projectId?: string
-  root?: string
-}
+export const WorkspaceCatalogDiagnostic = Schema.Struct({
+  level: Schema.mutableKey(Schema.Literals(["warning", "error"])),
+  code: Schema.mutableKey(Schema.String),
+  message: Schema.mutableKey(Schema.String),
+  projectId: Schema.mutableKey(Schema.optionalKey(Schema.String)),
+  root: Schema.mutableKey(Schema.optionalKey(Schema.String))
+})
+export type WorkspaceCatalogDiagnostic = typeof WorkspaceCatalogDiagnostic.Type
 
-export interface WorkspaceCatalogResult {
-  path: string
-  exists: boolean
-  version: number | null
-  activeProjectId: string | null
-  projects: WorkspaceCatalogProjectRecord[]
-  diagnostics: WorkspaceCatalogDiagnostic[]
-}
+export const WorkspaceCatalogResult = Schema.Struct({
+  path: Schema.mutableKey(Schema.String),
+  exists: Schema.mutableKey(Schema.Boolean),
+  version: Schema.mutableKey(Schema.NullOr(Schema.Number)),
+  activeProjectId: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  projects: Schema.mutableKey(Schema.mutable(Schema.Array(WorkspaceCatalogProjectRecord))),
+  diagnostics: Schema.mutableKey(Schema.mutable(Schema.Array(WorkspaceCatalogDiagnostic)))
+})
+export type WorkspaceCatalogResult = typeof WorkspaceCatalogResult.Type
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)

@@ -1,3 +1,7 @@
+// TODO(port:S-STRUCT) MainMenuAppInfo stays a TypeScript type: it uses the type NodeJS.Platform, which has no Schema here.
+import { Schema } from "effect"
+
+// TODO(port:S-STRUCT) MainMenuAppInfo stays a TypeScript type: it uses the type NodeJS.Platform, which has no Schema here.
 export interface MainMenuAppInfo {
   productName: 'Main Menu'
   version: string
@@ -7,21 +11,24 @@ export interface MainMenuAppInfo {
   rendererUrl: string
 }
 
-export type MainMenuCommand = 'save-scene' | 'export-project' | 'deploy-project' | 'open-project'
+export const MainMenuCommand = Schema.Literals(["save-scene", "export-project", "deploy-project", "open-project"])
+export type MainMenuCommand = typeof MainMenuCommand.Type
 
-export interface MainMenuCommandEvent {
-  command: MainMenuCommand
-}
+export const MainMenuCommandEvent = Schema.Struct({
+  command: Schema.mutableKey(MainMenuCommand)
+})
+export type MainMenuCommandEvent = typeof MainMenuCommandEvent.Type
 
-export interface MainMenuAgentContext {
-  projectId: string | null
-  sceneId: string
-  selectedPath: string | null
-  selectedId: string | null
-  selectedName: string | null
-  selectedType: string | null
-  selectedAsset: string | null
-}
+export const MainMenuAgentContext = Schema.Struct({
+  projectId: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  sceneId: Schema.mutableKey(Schema.String),
+  selectedPath: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  selectedId: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  selectedName: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  selectedType: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  selectedAsset: Schema.mutableKey(Schema.NullOr(Schema.String))
+})
+export type MainMenuAgentContext = typeof MainMenuAgentContext.Type
 
 export const MAIN_MENU_AGENT_MODEL = {
   id: 'openai-codex/gpt-5.5',
@@ -58,19 +65,22 @@ export function mainMenuAgentThinkingLevelOption(
   )
 }
 
+// TODO(port:S-STRUCT) MainMenuAgentPromptRequest stays a TypeScript type: it uses MainMenuAgentThinkingLevel, which stays a TypeScript type.
 export interface MainMenuAgentPromptRequest {
   message: string
   context: MainMenuAgentContext
   thinkingLevel?: MainMenuAgentThinkingLevel
 }
 
-export interface MainMenuAgentMessage {
-  id: string
-  role: 'user' | 'assistant' | 'tool' | 'system' | 'error'
-  text: string
-  timestamp: number
-}
+export const MainMenuAgentMessage = Schema.Struct({
+  id: Schema.mutableKey(Schema.String),
+  role: Schema.mutableKey(Schema.Literals(["user", "assistant", "tool", "system", "error"])),
+  text: Schema.mutableKey(Schema.String),
+  timestamp: Schema.mutableKey(Schema.Number)
+})
+export type MainMenuAgentMessage = typeof MainMenuAgentMessage.Type
 
+// TODO(port:S-STRUCT) MainMenuAgentState stays a TypeScript type: it uses MainMenuAgentModelId, which stays a TypeScript type.
 export interface MainMenuAgentState {
   status: 'idle' | 'running' | 'starting' | 'error'
   messages: MainMenuAgentMessage[]
@@ -83,6 +93,7 @@ export interface MainMenuAgentState {
   error: string | null
 }
 
+// TODO(port:S-STRUCT) MainMenuAgentEvent stays a TypeScript type: it uses MainMenuAgentState, which stays a TypeScript type.
 export interface MainMenuAgentEvent {
   type: 'state'
   state: MainMenuAgentState

@@ -15,6 +15,7 @@ export function loadComponentSchema(modulePath: string): Promise<PropertySchema 
   const cached = moduleCache.get(modulePath)
   if (cached) return cached
 
+  // TODO(port:A-CALLBACK): callback: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   const promise = (async (): Promise<PropertySchema | null> => {
     try {
       const res = await fetch(resolveRuntimeUrl(modulePath))

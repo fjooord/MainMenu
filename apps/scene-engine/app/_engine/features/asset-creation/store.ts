@@ -67,10 +67,12 @@ function recordPath(projectId: string, assetId: string) {
   return path.join(assetDir(projectId, assetId), 'asset-creation.json')
 }
 
+// TODO(port:A-FN): readJson: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function readJson<T>(filePath: string): Promise<T> {
   return JSON.parse(await readFile(filePath, 'utf8')) as T
 }
 
+// TODO(port:A-FN): writeJson: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function writeJson(filePath: string, value: unknown) {
   await mkdir(path.dirname(filePath), { recursive: true })
   await writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
@@ -104,11 +106,13 @@ function summarize(record: AssetCreationRecord): AssetCreationSummary {
   }
 }
 
+// TODO(port:A-FN): listAssetCreations: it uses `readJson` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 export async function listAssetCreations(projectId: string): Promise<AssetCreationSummary[]> {
   const root = assetsRoot(projectId)
   if (!existsSync(root)) return []
 
   const entries = await readdir(root, { withFileTypes: true })
+  // TODO(port:A-CALLBACK): map callback: it returns `readJson<AssetCreationRecord>(file).catch(() ...`, which may be a Promise
   const records = await Promise.all(
     entries
       .filter((entry) => entry.isDirectory() && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entry.name))
@@ -125,6 +129,7 @@ export async function listAssetCreations(projectId: string): Promise<AssetCreati
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 }
 
+// TODO(port:A-FN): loadAssetCreation: it returns `readJson<AssetCreationRecord>(file)`, which may be a Promise
 export async function loadAssetCreation(
   projectId: string,
   assetId: string,
@@ -134,6 +139,7 @@ export async function loadAssetCreation(
   return readJson<AssetCreationRecord>(file)
 }
 
+// TODO(port:A-FN): createAssetCreation: it awaits inside the operand of another await
 export async function createAssetCreation(input: {
   projectId: string
   name: string
@@ -181,6 +187,7 @@ export async function createAssetCreation(input: {
   return record
 }
 
+// TODO(port:A-FN): updateAssetCreation: it uses `loadAssetCreation` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 export async function updateAssetCreation(input: {
   projectId: string
   assetId: string
@@ -203,6 +210,7 @@ export async function updateAssetCreation(input: {
   return updated
 }
 
+// TODO(port:A-FN): resolveAssetCreationFile: it uses `loadAssetCreation` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 export async function resolveAssetCreationFile(
   projectId: string,
   assetId: string,
@@ -217,6 +225,7 @@ export async function resolveAssetCreationFile(
   return { filePath, contentType: contentTypeForPath(filePath) }
 }
 
+// TODO(port:A-FN): promoteAssetCreation: it uses `loadAssetCreation` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 export async function promoteAssetCreation(projectId: string, assetId: string) {
   const record = await loadAssetCreation(projectId, assetId)
   if (!record) throw new Error(`Asset creation not found: ${assetId}`)

@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { NextResponse } from 'next/server'
 import { resolveNodeImage } from '@/features/asset-extraction/store'
 
+// TODO(port:A-FN): GET: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ projectId: string; screenId: string; nodeId: string }> },
