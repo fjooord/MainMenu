@@ -1,5 +1,5 @@
-import { writeFile, mkdir, readFile } from 'fs/promises'
-import { existsSync } from 'fs'
+import { writeFile, mkdir, readFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { Effect } from 'effect'
 import { isSceneId, resolveProjectPaths } from '@/lib/project-paths'
 import { badRequest, fsTry, notFound, routeParams } from '@/server/errors'

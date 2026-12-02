@@ -12,10 +12,10 @@
     "start": "bun --bun server/main.ts",
     "desktop:compile": "tsc -p desktop/tsconfig.json",
     "desktop:dev": "node desktop/scripts/dev.mjs",
-    "desktop:build:next": "node desktop/scripts/run-with-compatible-node.mjs node_modules/next/dist/bin/next build && node desktop/scripts/run-with-compatible-node.mjs desktop/scripts/prepare-next-runtime.mjs",
-    "desktop:pack:mac": "npm run desktop:compile && npm run desktop:build:next && electron-builder --mac dir",
+    "desktop:pack:mac": "npm run desktop:compile && npm run desktop:build:web && electron-builder --mac dir",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p ui/tsconfig.json --noEmit",
-    "mirror": "gh release download effect-ui-9a74c82 -R Codecaine-AI/stack-port -D .mirror --skip-existing && sha256sum -c mirror.sha256"
+    "mirror": "gh release download effect-ui-9a74c82 -R Codecaine-AI/stack-port -D .mirror --skip-existing && sha256sum -c mirror.sha256",
+    "desktop:build:web": "node desktop/scripts/run-with-compatible-node.mjs node_modules/vite/bin/vite.js build && node desktop/scripts/run-with-compatible-node.mjs node_modules/vite/bin/vite.js build -c vite.server.config.mts && node desktop/scripts/run-with-compatible-node.mjs desktop/scripts/prepare-web-runtime.mjs"
   },
   "dependencies": {
     "@effect/ui": "file:.mirror/effect-ui-0.0.0-9a74c82.tgz",
@@ -53,8 +53,8 @@
     ],
     "extraResources": [
       {
-        "from": "desktop/dist-next",
-        "to": "next-runtime",
+        "from": "desktop/dist-web",
+        "to": "web-runtime",
         "filter": [
           "**/*"
         ]

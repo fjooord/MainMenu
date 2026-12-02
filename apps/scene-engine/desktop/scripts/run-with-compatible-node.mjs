@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '../..')
-const minimum = [18, 18, 0]
+const minimum = [20, 19, 0]
 
 function parseVersion(value) {
   return value

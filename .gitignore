@@ -68,6 +68,12 @@ apps/scene-engine/public/fonts/
 !apps/scene-engine/app/projects/\[projectId\]/assets/**
 !apps/scene-engine/app/projects/\[projectId\]/asset-workbench/assets/
 !apps/scene-engine/app/projects/\[projectId\]/asset-workbench/assets/**
+!apps/scene-engine/server/api/assets/
+!apps/scene-engine/server/api/assets/**
+!apps/scene-engine/ui/pages/projects/assets/
+!apps/scene-engine/ui/pages/projects/assets/**
+!apps/scene-engine/ui/pages/projects/asset-workbench/assets/
+!apps/scene-engine/ui/pages/projects/asset-workbench/assets/**
 
 # Objective-local generated export bundles
 objectives/*/artifacts/*.zip
@@ -86,3 +92,4 @@ docs/.changesets/
 apps/scene-engine/.mirror/
 apps/scene-engine/dist-A/
 apps/scene-engine/dist-B/
+apps/scene-engine/desktop/dist-web/

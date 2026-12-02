@@ -65,8 +65,9 @@ function getFreePort() {
 }
 
 function startDevServer(port) {
-  return spawn('node', ['desktop/scripts/run-with-compatible-node.mjs', 'node_modules/next/dist/bin/next', 'dev', '-p', String(port)], {
+  return spawn('node', ['desktop/scripts/run-with-compatible-node.mjs', 'node_modules/vite/bin/vite.js'], {
     cwd: projectRoot,
+    env: { ...process.env, PORT: String(port), HOSTNAME: '127.0.0.1' },
     stdio: 'inherit',
     shell: false,
   })
