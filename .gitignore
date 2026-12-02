@@ -56,6 +56,9 @@ apps/font-creation/font-studio/projects/*/outputs/
 assets/
 !apps/font-creation/generation/melee-3/inputs/assets/
 !apps/font-creation/generation/melee-3/inputs/assets/**
+# scene-engine server routes for /assets URLs are source, not asset payloads.
+!apps/scene-engine/server/api/**/assets/
+!apps/scene-engine/server/api/**/assets/**
 
 # Scene Engine project payload belongs in external workspace repos.
 apps/scene-engine/public/assets/
