@@ -23,3 +23,10 @@ declare module '@/renderer/asset-registry' {
 declare module '@/renderer/runtime-url' {
   export function resolveRuntimeUrl(path: string): string
 }
+
+declare module '@/renderer/font-registry' {
+  import type { Registry } from '@/types/scene'
+  export function fontEntriesFromRegistry(
+    registry: Registry | null,
+  ): ReadonlyArray<{ readonly id: string; readonly family: string; readonly file: string; readonly weight: number; readonly style: string }>
+}

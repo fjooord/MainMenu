@@ -13,7 +13,7 @@ export const SELECT_CLASS =
   'w-full bg-[#222] border border-[#333] text-gray-300 text-[11px] font-mono px-1 py-[3px] rounded-sm focus:border-[#4a8fc2] focus:outline-none'
 
 /** A label on the left and a control on the right. */
-export const FieldRow = <M, C extends View.Children<M>>(h: Html.H<M>, options: { readonly label: string; readonly children: C }) =>
+export const FieldRow = <M, C extends View.Children<M> | View.Content<M, any>>(h: Html.H<M>, options: { readonly label: string; readonly children: C }) =>
   h.div.class('flex items-center gap-2 min-h-[22px] mb-[3px]').children(
     h.label.class('group w-20 shrink-0 select-none min-w-0').children(OverflowText(h, { text: options.label, className: 'text-[12px] text-gray-300 truncate block' })),
     h.div.class('flex-1 min-w-0').children(options.children),
@@ -99,3 +99,37 @@ export const ClipSelect = <M>(h: Html.H<M>, options: { readonly value: string; r
     .on('change', ({ value }) => options.onChange(value || undefined))
     .class(SELECT_CLASS)
     .children(CLIP_OPTIONS.map(({ value, label }) => h.option.key(value).attr('value', value).children(label)))
+
+const SECTION_HEADER_CLASS = 'w-full flex items-center gap-1 py-1 px-1.5 bg-[#303030] border-t border-b border-[#444]'
+const SECTION_TITLE_CLASS = 'text-[13px] font-bold text-gray-100 truncate block flex-1 min-w-0'
+
+/** A titled block of fields that is always open. */
+export const InspectorSection = <M, C extends View.Children<M>>(h: Html.H<M>, options: { readonly title: string; readonly key?: string; readonly children: C }) =>
+  h.div
+    .key(options.key ?? options.title)
+    .class('mt-1.5')
+    .children(
+      h.div.class(SECTION_HEADER_CLASS).children(OverflowText(h, { text: options.title, className: SECTION_TITLE_CLASS, wrapperClassName: 'flex-1' })),
+      h.div.class('pt-1.5 pb-0.5 px-1').children(options.children),
+    )
+
+/** A titled block of fields with a header button that opens and closes it. The caller keeps `open`. */
+export const CollapsibleSection = <M, C extends View.Children<M>>(
+  h: Html.H<M>,
+  options: { readonly title: string; readonly open: boolean; readonly onToggle: M; readonly children: C },
+) =>
+  h.div
+    .key(options.title)
+    .class('mt-1.5')
+    .children(
+      h.button
+        .attr('type', 'button')
+        .on('click', options.onToggle)
+        .attr('aria-expanded', options.open ? 'true' : 'false')
+        .class(`${SECTION_HEADER_CLASS} text-left hover:bg-[#353535]`)
+        .children(
+          h.span.class('w-3 shrink-0 text-[11px] text-gray-500').children(options.open ? 'v' : '>'),
+          OverflowText(h, { text: options.title, className: SECTION_TITLE_CLASS, wrapperClassName: 'flex-1' }),
+        ),
+      options.open && h.div.class('pt-1.5 pb-0.5 px-1').children(options.children),
+    )

@@ -61,6 +61,17 @@ export const thinkingLevelOf = (value: string | null | undefined): ThinkingLevel
 
 export const isBusy = (state: AgentState): boolean => state.status === 'running' || state.status === 'starting'
 
+/** What the agent is told about the editor: the scene and the selected layer. */
+export const AgentContext = Schema.Struct({
+  projectId: Schema.NullOr(Schema.String),
+  sceneId: Schema.String,
+  selectedPath: Schema.NullOr(Schema.String),
+  selectedId: Schema.NullOr(Schema.String),
+  selectedName: Schema.NullOr(Schema.String),
+  selectedType: Schema.NullOr(Schema.String),
+  selectedAsset: Schema.NullOr(Schema.String),
+})
+
 export const contextFromSelection = (input: {
   readonly projectId: string | null
   readonly sceneId: string

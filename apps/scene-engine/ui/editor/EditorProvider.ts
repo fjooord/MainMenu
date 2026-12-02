@@ -8,7 +8,7 @@
  */
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlSubscription } from '@effect/ui/html'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Layer, Schema, Stream } from 'effect'
 import { PostProcessingSettings, ProjectManifest, Registry, type SceneJson } from '@/types/scene'
 import type { PropertySchema } from '@/types/property-schema'
 import { MenuCommand } from './domain/agent'
@@ -166,6 +166,26 @@ export class DeployProject extends Command.Service<DeployProject>()('scene-engin
 }
 
 /**
+ * Writes the project's post-processing settings 400 ms after the last change:
+ * a newer change cuts the wait. A failure is logged, as the old editor did.
+ */
+export class SavePostProcessing extends Command.Service<SavePostProcessing>()('scene-engine/editor/SavePostProcessing', {
+  args: { projectId: Schema.String, settings: PostProcessingSettings },
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* EditorApi
+      return ({ projectId, settings }) =>
+        Effect.sleep('400 millis').pipe(
+          Effect.andThen(api.savePostProcessing(projectId, settings)),
+          Effect.catch((error) => Effect.sync(() => console.error('[GlobalSettingsSection] Failed to save post-processing settings:', error))),
+        )
+    }),
+  )
+}
+
+/**
  * Leaves the editor for `href`. With unsaved changes it asks first: save and
  * leave, leave without saving, or stay.
  */
@@ -308,7 +328,13 @@ export const EditorProviderNoDeps = EditorProviderDef.make({
     DeletedLayer: ($, { path }) => $.evolve({ ...editScene((scene) => removeLayer(scene, path))($.model), selectedPath: null }),
     MovedLayer: ($, { fromPath, toPath }) => $.evolve(editScene((scene) => moveLayer(scene, fromPath, toPath))($.model)),
     EditedScene: ($, { patch }) => $.evolve(editScene((scene) => mergeIntoScene(scene, patch))($.model)),
-    EditedPostProcessing: ($, { settings }) => $.evolve({ project: (project) => (project ? { ...project, postProcessing: settings } : project) }),
+    // The provider stays mounted, so a save still waiting when the Global tab closes is not cut.
+    EditedPostProcessing: ($, { settings }) =>
+      $.model.project === null
+        ? $.model
+        : $.evolve({ project: (project) => (project ? { ...project, postProcessing: settings } : project) }).run(
+            ...($.props.projectId ? [SavePostProcessing.make({ projectId: $.props.projectId, settings })] : []),
+          ),
   },
   subscriptions: () => [
     Subscription.make(
@@ -325,3 +351,14 @@ export const EditorProviderNoDeps = EditorProviderDef.make({
     ),
   ],
 })
+
+/** The Layers of the provider's Commands and Subscriptions. A headless owner takes no Layers itself: the page provides these. */
+export const EditorProviderLayer = Layer.mergeAll(
+      LoadScene.layer,
+      LoadComponentSchema.layer,
+      SaveScene.layer,
+      ExportProject.layer,
+      DeployProject.layer,
+      SavePostProcessing.layer,
+  LeaveEditor.layer,
+).pipe(Layer.provideMerge(EditorApi.layer), Layer.provideMerge(DesktopBridge.layer))

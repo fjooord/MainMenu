@@ -4,7 +4,7 @@
  * save the scene, export and deploy the project.
  */
 import { Context, Effect, Layer, Schema } from 'effect'
-import type { ProjectManifest, Registry, SceneJson } from '@/types/scene'
+import type { PostProcessingSettings, ProjectManifest, Registry, SceneJson } from '@/types/scene'
 import { ProjectManifest as ProjectManifestSchema } from '@/types/scene'
 import type { PropertySchema } from '@/types/property-schema'
 import { ApiError, projectApi, SceneApi } from '../../shared/api'
@@ -47,6 +47,8 @@ export class EditorApi extends Context.Service<
     readonly exportProject: (projectId: string | null) => Effect.Effect<void, ApiError>
     /** Asks the user, then commits and pushes the saved project. False when the user said no. */
     readonly deployProject: (projectId: string | null) => Effect.Effect<boolean, ApiError>
+    /** Writes the project's post-processing settings. */
+    readonly savePostProcessing: (projectId: string, settings: PostProcessingSettings) => Effect.Effect<void, ApiError>
   }
 >()('scene-engine/EditorApi') {
   static readonly layer = Layer.effect(
@@ -136,6 +138,16 @@ export class EditorApi extends Context.Service<
             const error = typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string' ? body.error : null
             return yield* new ApiError({ status: res.status, message: error ?? `Deploy failed: ${res.status}` })
           }),
+        savePostProcessing: (projectId, settings) =>
+          sendNoContent(`/api/projects/${projectId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ postProcessing: settings }),
+          }).pipe(
+            Effect.flatMap((res) =>
+              res.ok ? Effect.void : Effect.fail(new ApiError({ status: res.status, message: `Project update failed with status ${res.status}` })),
+            ),
+          ),
       }
     }),
   ).pipe(Layer.provide(SceneApi.layer))
