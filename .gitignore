@@ -81,3 +81,6 @@ to_add/
 # Derived Codecaine docs state (rebuildable)
 docs/.index/
 docs/.changesets/
+
+# Scene Engine: the @effect/ui mirror tarballs (npm run mirror fetches them)
+apps/scene-engine/.mirror/

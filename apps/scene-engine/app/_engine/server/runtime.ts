@@ -3,7 +3,6 @@
 // components) run through runServerSync and runServer. Only this module
 // turns an Exit into a Response.
 import { Cause, Effect, Exit, Layer, ManagedRuntime } from 'effect'
-import { NextResponse } from 'next/server'
 import { ServerConfig, WorkspaceEnvLayer } from './config'
 import { RouteFailure } from './errors'
 
@@ -21,11 +20,11 @@ export interface RouteOptions {
 const failureResponse = (cause: Cause.Cause<unknown>, options: RouteOptions): Response => {
   const error = Cause.squash(cause)
   if (error instanceof RouteFailure) {
-    return NextResponse.json({ error: error.error }, { status: error.status })
+    return Response.json({ error: error.error }, { status: error.status })
   }
   console.error('[scene-engine] route failed\n' + Cause.pretty(cause))
   const message = error instanceof Error ? error.message : undefined
-  return NextResponse.json({ error: message || options.fallback || 'Internal error' }, { status: 500 })
+  return Response.json({ error: message || options.fallback || 'Internal error' }, { status: 500 })
 }
 
 /** Runs a route's Effect and returns its Response, or the failure as `{ error }` JSON. */

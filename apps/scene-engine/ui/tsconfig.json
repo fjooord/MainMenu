@@ -1,0 +1,10 @@
+{
+  "extends": "../preset/tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["vite/client", "node"],
+    "paths": {
+      "@/*": ["../app/_engine/*"]
+    }
+  },
+  "include": ["**/*.ts", "../desktop/types/**/*.ts"]
+}
