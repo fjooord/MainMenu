@@ -39,7 +39,8 @@ export const InspectorPanel = Html.component({
 }).make({
   init: () => ({ tab: 'scene', sceneSettingsOpen: false }),
   update: {
-    ClickedTab: ($, { tab }) => $.evolve({ tab }),
+    // The old Scene Settings section unmounted with its tab, so it opens closed again.
+    ClickedTab: ($, { tab }) => (tab === $.model.tab ? $.model : $.evolve({ tab, sceneSettingsOpen: false })),
     ToggledSceneSettings: ($) => $.evolve({ sceneSettingsOpen: (open) => !open }),
     UpdatedSceneName: ($, { name }) => $.send(EditorProviderNoDeps, EditorProviderMessage.EditedScene({ patch: { name } })),
     EditedSceneAppearance: ($, { key, value }) => {
