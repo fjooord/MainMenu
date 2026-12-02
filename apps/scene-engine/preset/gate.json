@@ -1,0 +1,23 @@
+{
+  "lane": "effect",
+  "exclude": [
+    "app/_engine/lib/invariant.ts",
+    "tools",
+    "app/editor",
+    "app/_engine/store",
+    "app/_engine/hooks",
+    "app/_engine/renderer",
+    "app/_engine/export",
+    "app/projects/[[]projectId]/_components"
+  ],
+  "reason": {
+    "app/_engine/lib/invariant.ts": "The copy of @codecaine/invariant, the one module that may throw (plan question Q3)",
+    "tools": "asset-creation-loop is a standalone agent CLI with no package.json; it imports playwright, which no manifest of the unit installs, so it cannot type-check or run here. asset-extraction-pipeline is Python",
+    "app/editor": "The editor's client code (React UI), ported with the UI in batch 5.3",
+    "app/_engine/store": "The editor's client store (zustand, React UI), ported with the UI in batch 5.3",
+    "app/_engine/hooks": "React hooks of the UI, ported with the UI in batch 5.3",
+    "app/_engine/renderer": "The scene renderer that runs in the browser and in exported bundles, ported with the UI in batch 5.3",
+    "app/_engine/export": "boot.js and server.mjs are copied as they are into each exported project bundle; they are not part of the app's server",
+    "app/projects/[[]projectId]/_components": "Client actions of the project pages (React UI), ported with the UI in batch 5.3"
+  }
+}
