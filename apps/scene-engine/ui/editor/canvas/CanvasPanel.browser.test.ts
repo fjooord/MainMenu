@@ -59,7 +59,6 @@ test('TrackStage: a click selects the layer under it, and the selection box meas
 
 test('TrackStage: a drag moves the layer with the pointer, and an arrow key nudges it one percent', { timeout: 30_000 }, () =>
   withApp('/editor?project=demo&scene=title', demoApi, async ({ page }) => {
-    // A text layer: an image would start the browser's own image drag, as it did on React main.
     const headline = layer(page, 'headline')
     await headline.getByText('DEMO TITLE').waitFor()
     await headline.click()
@@ -86,4 +85,23 @@ test('TrackStage: a drag moves the layer with the pointer, and an arrow key nudg
       return Number(style.match(/left: ([-\d.]+)%/)?.[1]) !== x
     }, before)
     assertCloseTo(await left(), before + 1, 2)
+  }))
+
+test('TrackStage: dragging an image layer by several steps moves it by the full distance', { timeout: 30_000 }, () =>
+  withApp('/editor?project=demo&scene=title', demoApi, async ({ page }) => {
+    const badge = layer(page, 'badge')
+    await badge.locator('img').waitFor()
+    await badge.click()
+    await page.locator('[data-handle="se"]').waitFor()
+    const start = (await badge.boundingBox())!
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(start.x + start.width / 2 + 60, start.y + start.height / 2 + 30, { steps: 6 })
+    await page.mouse.up()
+    await page.waitForFunction((x) => {
+      const node = document.querySelector('section[style*="grid-area: canvas"] [data-layer-id="badge"]')
+      return node !== null && Math.abs(node.getBoundingClientRect().x - x - 60) < 0.5
+    }, start.x)
+    const dragged = (await badge.boundingBox())!
+    assertCloseTo(dragged.y - start.y, 30, 0)
   }))

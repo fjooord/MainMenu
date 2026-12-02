@@ -209,6 +209,9 @@ const TrackStage = Mount.makeStream(
           })
         }
 
+        // The browser's own image drag would take over the pointer after the first step.
+        const onStageDragStart = (event: DragEvent) => event.preventDefault()
+
         const onStageClick = (event: MouseEvent) => {
           if (suppressClick) {
             suppressClick = false
@@ -245,6 +248,7 @@ const TrackStage = Mount.makeStream(
             window.addEventListener('resize', fit)
             stage.addEventListener('mousedown', onStageMouseDown)
             stage.addEventListener('click', onStageClick)
+            stage.addEventListener('dragstart', onStageDragStart)
             frame?.addEventListener('mousedown', onFrameMouseDown)
             window.addEventListener('keydown', onKeyDown)
             fit()
@@ -259,6 +263,7 @@ const TrackStage = Mount.makeStream(
               window.removeEventListener('resize', fit)
               stage.removeEventListener('mousedown', onStageMouseDown)
               stage.removeEventListener('click', onStageClick)
+              stage.removeEventListener('dragstart', onStageDragStart)
               frame?.removeEventListener('mousedown', onFrameMouseDown)
               window.removeEventListener('keydown', onKeyDown)
               stopDrag?.()
