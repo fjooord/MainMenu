@@ -106,6 +106,10 @@ export interface HandleOptions {
 export const handle = async (req: Request, options: HandleOptions = {}): Promise<Response | undefined> => {
   const url = new URL(req.url)
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return handleApi(req, url.pathname)
+  // Next.js sent a path with a trailing slash to the same path without it (308).
+  if (url.pathname.length > 1 && url.pathname.endsWith('/')) {
+    return new Response(null, { status: 308, headers: { location: `${url.pathname.replace(/\/+$/, '') || '/'}${url.search}` } })
+  }
   const target = redirectTarget(url)
   if (target !== undefined) return new Response(null, { status: 307, headers: { location: target } })
   if (options.webDir === undefined) return undefined

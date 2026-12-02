@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "activeProjectId": "demo",
+  "projects": [{ "id": "demo", "name": "Demo", "root": "demo", "enabled": true }]
+}
