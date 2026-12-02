@@ -17,5 +17,13 @@
     "app/_engine/**/*.{ts,js}",
     "desktop/**/*.{ts,mts}"
   ],
-  "ignoreBinaries": ["gh", "sha256sum", "electron-builder"]
+  "ignoreBinaries": [
+    "gh",
+    "sha256sum",
+    "electron-builder"
+  ],
+  "ignoreDependencies": [
+    "tailwindcss",
+    "@effect/language-service"
+  ]
 }
