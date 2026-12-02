@@ -20,10 +20,11 @@ export class ReloadFromServer extends Command.Service<ReloadFromServer>()('scene
   )
 }
 
-export const ServerRedirect = Html.component({ name: 'ServerRedirect', model: Schema.Null, message: Schema.Never })
-  .make({
-    init: ($) => $.set(null).run(ReloadFromServer.make({})),
-    update: {},
-    view: () => View.text(''),
-  })
-  .pipe(Component.provide(ReloadFromServer.layer))
+/** The page without its Layer, for a test. */
+export const ServerRedirectNoDeps = Html.component({ name: 'ServerRedirect', model: Schema.Null, message: Schema.Never }).make({
+  init: ($) => $.set(null).run(ReloadFromServer.make({})),
+  update: {},
+  view: () => View.text(''),
+})
+
+export const ServerRedirect = ServerRedirectNoDeps.pipe(Component.provide(ReloadFromServer.layer))

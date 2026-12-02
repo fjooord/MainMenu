@@ -10,7 +10,8 @@ import { EditorProviderLayer, EditorProviderNoDeps } from '../../editor/EditorPr
 
 const EditorPageProps = Schema.Struct({ projectId: Schema.NullOr(Schema.String), sceneId: Schema.String })
 
-const EditorPageNoDeps = Html.component({
+/** The page without its Layers, for a test. */
+export const EditorPageNoDeps = Html.component({
   name: 'EditorPage',
   props: EditorPageProps,
   model: Schema.Null,
