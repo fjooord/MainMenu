@@ -16,54 +16,59 @@ export const ProjectMenuCommandsMessage = UiSchema.TaggedEnum({
   FailedProjectAction: { message: Schema.String },
 })
 
-const failure = (cause: unknown, fallback: string) => (cause instanceof Error ? cause.message : fallback)
+/** A failed export or deploy, with the text the old alert showed. */
+class ProjectActionFailed extends Schema.TaggedError<ProjectActionFailed>()('ProjectActionFailed', { message: Schema.String }) {}
+
+const attempt = <A>(run: (signal: AbortSignal) => Promise<A>, fallback: string) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => new ProjectActionFailed({ message: cause instanceof Error ? cause.message : fallback }),
+  })
+
+const reportFailure = Effect.match({
+  onSuccess: () => Component.noop,
+  onFailure: ({ message }: ProjectActionFailed) => ProjectMenuCommandsMessage.FailedProjectAction({ message }),
+})
 
 /** The file name of a Content-Disposition header, as the old export read it. */
 const fileNameOf = (header: string | null, projectId: string) => header?.match(/filename="?([^"]+)"?/i)?.[1] ?? `${projectId}.zip`
 
 /** POST /api/export: the project zip, handed to the browser as a download. */
 export const ExportProject = Command.make('scene-engine/ExportProject', { args: { projectId: Schema.String } }, ({ projectId }) =>
-  Effect.tryPromise({
-    try: async (signal) => {
-      const res = await fetch(`/api/export?project=${encodeURIComponent(projectId)}`, { method: 'POST', signal })
-      if (!res.ok) throw new Error(`Export failed: ${res.status} ${await res.text()}`)
-      const blob = await res.blob()
-      return new File([blob], fileNameOf(res.headers.get('Content-Disposition'), projectId), { type: blob.type })
-    },
-    catch: (cause) => failure(cause, 'Export failed'),
-  }).pipe(
-    Effect.flatMap(HtmlFiles.download),
-    Effect.match({
-      onSuccess: () => Component.noop,
-      onFailure: (message) => ProjectMenuCommandsMessage.FailedProjectAction({ message }),
-    }),
-  ),
+  Effect.gen(function* () {
+    const res = yield* attempt((signal) => fetch(`/api/export?project=${encodeURIComponent(projectId)}`, { method: 'POST', signal }), 'Export failed')
+    if (!res.ok) {
+      const text = yield* attempt(() => res.text(), 'Export failed')
+      return yield* new ProjectActionFailed({ message: `Export failed: ${res.status} ${text}` })
+    }
+    const blob = yield* attempt(() => res.blob(), 'Export failed')
+    yield* HtmlFiles.download(new File([blob], fileNameOf(res.headers.get('Content-Disposition'), projectId), { type: blob.type }))
+  }).pipe(reportFailure),
 )
+
+const DeployAnswer = Schema.Struct({ error: Schema.optionalKey(Schema.String) })
+const decodeDeployAnswer = Schema.decodeUnknownOption(Schema.fromJsonString(DeployAnswer))
 
 /** POST /api/projects/:projectId/deploy after the user confirms. */
 export const DeployProject = Command.make('scene-engine/DeployProject', { args: { projectId: Schema.String } }, ({ projectId }) =>
   Effect.gen(function* () {
     const confirmed = yield* Effect.sync(() => window.confirm('Commit and push the saved project workspace for deployment?'))
-    if (!confirmed) return Component.noop
-    return yield* Effect.tryPromise({
-      try: async (signal) => {
-        const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/deploy`, {
+    if (!confirmed) return
+    const res = yield* attempt(
+      (signal) =>
+        fetch(`/api/projects/${encodeURIComponent(projectId)}/deploy`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({}),
           signal,
-        })
-        const json: { error?: unknown } = await res.json().catch(() => ({}))
-        if (!res.ok) throw new Error(typeof json.error === 'string' ? json.error : `Deploy failed: ${res.status}`)
-      },
-      catch: (cause) => failure(cause, 'Deploy failed'),
-    }).pipe(
-      Effect.match({
-        onSuccess: () => Component.noop,
-        onFailure: (message) => ProjectMenuCommandsMessage.FailedProjectAction({ message }),
-      }),
+        }),
+      'Deploy failed',
     )
-  }),
+    if (res.ok) return
+    const answer = decodeDeployAnswer(yield* attempt(() => res.text(), 'Deploy failed'))
+    const error = answer._tag === 'Some' ? answer.value.error : undefined
+    return yield* new ProjectActionFailed({ message: error ?? `Deploy failed: ${res.status}` })
+  }).pipe(reportFailure),
 )
 
 /** The old code showed a failed export or deploy in an alert. */
