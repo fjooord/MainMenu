@@ -24,6 +24,7 @@ import * as r16 from './api/registry/[id]/route'
 import * as r17 from './api/scenes/[id]/route'
 import * as r18 from './api/scenes/route'
 import * as r19 from './api/upload/route'
+import * as projectAsset from './api/projects/[projectId]/assets/[type]/[...path]/route'
 import * as workspace from './api/workspace/route'
 import { pageRoutes } from './page-routes'
 
@@ -51,6 +52,7 @@ export const apiRoutes: ReadonlyArray<ApiRoute> = [
   { pattern: '/api/projects/:projectId/helpers/asset-extraction/screens/:screenId/nodes/:nodeId/split', handlers: r10 as RouteModule },
   { pattern: '/api/projects/:projectId/helpers/asset-extraction/screens/:screenId/splits', handlers: r11 as RouteModule },
   { pattern: '/api/projects/:projectId/helpers/asset-extraction/screens', handlers: r12 as RouteModule },
+  { pattern: '/api/projects/:projectId/assets/:type/*path', handlers: projectAsset as RouteModule },
   { pattern: '/api/projects/:projectId/modules/*path', handlers: r13 as RouteModule },
   { pattern: '/api/projects/:projectId/registries/:registry', handlers: r14 as RouteModule },
   { pattern: '/api/projects/:projectId', handlers: r15 as RouteModule },
