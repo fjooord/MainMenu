@@ -25,6 +25,7 @@ import * as r17 from './api/scenes/[id]/route'
 import * as r18 from './api/scenes/route'
 import * as r19 from './api/upload/route'
 import * as workspace from './api/workspace/route'
+import { pageRoutes } from './page-routes'
 
 export type RouteParams = Record<string, string | ReadonlyArray<string>>
 export type RouteHandler = (req: Request, context: { params: Promise<never> }) => Response | Promise<Response>
@@ -58,4 +59,5 @@ export const apiRoutes: ReadonlyArray<ApiRoute> = [
   { pattern: '/api/scenes', handlers: r18 as RouteModule },
   { pattern: '/api/upload', handlers: r19 as RouteModule },
   { pattern: '/api/workspace', handlers: workspace as RouteModule },
+  ...pageRoutes,
 ]
