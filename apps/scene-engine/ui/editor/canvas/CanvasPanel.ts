@@ -21,6 +21,7 @@ import { applyDragDelta, NAMED_X, NAMED_Y } from '@/lib/transform-units'
 import { PostProcessingSettings, type SceneJson, type TransformExplicit } from '@/types/scene'
 import { EditorProviderMessage, EditorProviderNoDeps } from '../EditorProvider'
 import { hitStack, isPathLocked, Patch, resolveLayer, SceneDoc } from '../domain/scene-ops'
+import { logAssetFailures } from '../../shared/asset-failures'
 
 const STAGE_W = 1440
 const STAGE_H = 1080
@@ -94,6 +95,7 @@ const TrackStage = Mount.makeStream(
         let lastBox: Box | null = null
         let disposed = false
         const emit = (message: CanvasPanelMessage) => Queue.offerUnsafe(queue, message)
+        const onAssetError = yield* logAssetFailures()
 
         const measureSelection = () => {
           const { scene, selectedPath } = current
@@ -131,7 +133,7 @@ const TrackStage = Mount.makeStream(
           renderAgain = false
           const { scene, postProcessing } = current
           import('@/renderer/scene-renderer')
-            .then(({ renderScene }) => (disposed ? undefined : renderScene(scene, stage, { events: false, postProcessing })))
+            .then(({ renderScene }) => (disposed ? undefined : renderScene(scene, stage, { events: false, postProcessing, onAssetError })))
             .catch((error: unknown) => console.error('[CanvasPanel] render failed', error))
             .finally(() => {
               rendering = false

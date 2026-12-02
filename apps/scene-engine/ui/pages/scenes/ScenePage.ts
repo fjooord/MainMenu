@@ -14,6 +14,7 @@ import { GetScene } from '../../editor/queries/GetScene'
 import { GetProject } from '../../queries/GetProject'
 import { AppRoute } from '../../routes'
 import { SceneApi } from '../../shared/api'
+import { logAssetFailures } from '../../shared/asset-failures'
 
 const STAGE_W = 1440
 const STAGE_H = 1080
@@ -26,6 +27,7 @@ const RenderPreview = Mount.makeStream(
     Stream.callback<string>(
       Effect.fnUntraced(function* (queue) {
         const wrap = stage.parentElement
+        const onAssetError = yield* logAssetFailures()
         let cancelled = false
         const fit = () => {
           if (!wrap) return
@@ -45,6 +47,7 @@ const RenderPreview = Mount.makeStream(
                   projectId,
                   postProcessing,
                   runtime: { projectId, navigate: (sceneId) => Queue.offerUnsafe(queue, sceneId) },
+                  onAssetError,
                 })
               })
               .catch((error: unknown) => console.error(error))

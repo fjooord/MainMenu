@@ -1,12 +1,16 @@
 import { resolveAsset } from '../asset-registry.js';
 import { syncMediaSurface } from '../media-surface.js';
 import { resolveRuntimeUrl } from '../runtime-url.js';
+import { fetchAssetText, parseSvg } from '../asset-failure.js';
 
 const svgTextCache = new Map();
 function fetchSvgText(path) {
   const url = resolveRuntimeUrl(path);
   if (!svgTextCache.has(url)) {
-    svgTextCache.set(url, fetch(url).then(r => r.text()));
+    // A failed load leaves the cache, so a later render tries the URL again.
+    const text = fetchAssetText(url);
+    text.catch(() => svgTextCache.delete(url));
+    svgTextCache.set(url, text);
   }
   return svgTextCache.get(url);
 }
@@ -83,8 +87,7 @@ async function mountSlot(svg, slot, vb, anchorEl) {
 
 export async function renderGlyphGroup(layer, entry) {
   const text = await fetchSvgText(entry.file);
-  const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
-  const svg = doc.documentElement;
+  const svg = parseSvg(text, resolveRuntimeUrl(entry.file));
 
   const bgRect = svg.querySelector('rect#background');
   if (bgRect) bgRect.style.display = 'none';

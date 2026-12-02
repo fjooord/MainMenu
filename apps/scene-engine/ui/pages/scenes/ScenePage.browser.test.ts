@@ -45,3 +45,58 @@ test('RenderPreview: a scene link the runtime follows opens that scene in the pr
     assert.strictEqual(url.searchParams.get('project'), 'demo')
     assert.strictEqual(url.searchParams.get('returnTo'), '/')
   }))
+
+/** The title scene with two layers whose assets answer 404: a glyph group (an HTML 404 page in place of its SVG) and an image. */
+const missingAssetsApi = {
+  ...demoApi,
+  '/api/scenes/title?project=demo': {
+    json: {
+      id: 'title',
+      name: 'Title Screen',
+      stage: { width: 1440, height: 1080 },
+      objects: [
+        { id: 'logo', name: 'Logo', type: 'glyph-group', asset: 'logo-glyph', transform: { x: 10, y: 10, width: 20, height: 20 }, visible: true },
+        { id: 'headline', name: 'Headline', type: 'text', transform: { x: 'center', y: 70, width: 'auto', height: 'auto', anchor: 'center' }, properties: { text: 'DEMO TITLE', 'font-size': 96, color: '#ffffff' }, visible: true },
+        { id: 'photo', name: 'Photo', type: 'image', asset: 'photo', transform: { x: 60, y: 10, width: 20, height: 20 }, visible: true },
+      ],
+    },
+  },
+  '/api/projects/demo/registries/assets': {
+    json: {
+      'logo-glyph': { type: 'glyph', file: '/assets/glyph/generated/logo-6c18a4c770.svg' },
+      photo: { type: 'image', file: '/assets/image/photo.png' },
+    },
+  },
+  '/api/projects/demo/assets/glyph/generated/logo-6c18a4c770.svg': { status: 404, contentType: 'text/html', body: '<!DOCTYPE html><html><body><h1>404</h1></body></html>' },
+  '/api/projects/demo/assets/image/photo.png': { status: 404, contentType: 'text/plain', body: 'Not found' },
+} as const
+
+test('RenderPreview: a layer whose asset answers 404 shows a placeholder, logs AssetLoadFailed, and the rest of the scene renders', { timeout: 30_000 }, () => {
+  const logs: Array<string> = []
+  return withApp(
+    '/scenes/title?project=demo&returnTo=%2F',
+    missingAssetsApi,
+    async ({ page }) => {
+      await page.getByText('DEMO TITLE').waitFor()
+      await page.getByRole('img', { name: 'Missing asset: logo-glyph' }).waitFor()
+      // A failed image keeps its element (as before); the placeholder over it is visual only.
+      await page.getByText('Missing asset: photo').waitFor()
+      const layers = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('[data-layer-id]')].map((el) => ({
+          id: el.dataset.layerId,
+          failed: el.dataset.assetError === 'true',
+          shown: el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0,
+        })),
+      )
+      assert.deepStrictEqual(layers, [
+        { id: 'logo', failed: true, shown: true },
+        { id: 'headline', failed: false, shown: true },
+        { id: 'photo', failed: true, shown: true },
+      ])
+      const failures = logs.filter((line) => line.includes('AssetLoadFailed'))
+      assert.ok(failures.some((line) => line.includes('/api/projects/demo/assets/glyph/generated/logo-6c18a4c770.svg') && line.includes('404')), failures.join('\n'))
+      assert.ok(failures.some((line) => line.includes('/api/projects/demo/assets/image/photo.png') && line.includes('media-load')), failures.join('\n'))
+    },
+    { before: async (page) => page.on('console', (message) => logs.push(message.text())) },
+  )
+})
