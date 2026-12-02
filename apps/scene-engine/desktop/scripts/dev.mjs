@@ -90,7 +90,7 @@ if (!(await probe(defaultOrigin))) {
 
 const rendererUrl = process.env.MAIN_MENU_RENDERER_URL ?? new URL(defaultStartPath, activeOrigin).toString()
 
-const electron = spawn(electronBin, ['desktop/dist/main/index.js'], {
+const electron = spawn(electronBin, ['desktop/dist/main/index.mjs'], {
   cwd: projectRoot,
   stdio: 'inherit',
   shell: false,

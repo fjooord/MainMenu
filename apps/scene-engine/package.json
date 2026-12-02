@@ -5,7 +5,7 @@
   "description": "Main Menu desktop scene authoring app.",
   "private": true,
   "license": "MIT",
-  "main": "desktop/dist/main/index.js",
+  "main": "desktop/dist/main/index.mjs",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

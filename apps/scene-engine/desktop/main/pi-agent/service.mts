@@ -1,5 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import type { AgentSession, AgentSessionEvent } from '@mariozechner/pi-coding-agent'
+import { Data, Effect } from 'effect'
 import {
   DEFAULT_MAIN_MENU_AGENT_MODEL_ID,
   DEFAULT_MAIN_MENU_AGENT_THINKING_LEVEL,
@@ -11,37 +13,58 @@ import {
   type MainMenuAgentPromptRequest,
   type MainMenuAgentState,
   type MainMenuAgentThinkingLevel,
-} from '../../types/main-menu'
-import { resolveAgentWorkspace, type AgentWorkspace } from './project-workspace'
+} from '../../types/main-menu.js'
+import { resolveAgentWorkspace, type AgentWorkspace } from './project-workspace.mjs'
+
+/** Loading the Pi SDK, finding the model or starting a Pi session failed. */
+export class AgentSessionFailed extends Data.TaggedError('AgentSessionFailed')<{
+  readonly message: string
+  readonly cause: unknown
+}> {}
+
+/** The Pi session did not stop when asked. */
+export class AgentAbortFailed extends Data.TaggedError('AgentAbortFailed')<{
+  readonly message: string
+  readonly cause: unknown
+}> {}
 
 interface PiAgentServiceOptions {
   appRoot: string
+  /** PI_CODING_AGENT_DIR, read once in env.mts. */
+  piCodingAgentDir: string | null
+  /** SCENE_ENGINE_WORKSPACE_CATALOG, read once in env.mts. */
+  workspaceCatalog: string | null
   sessionRoot: () => string
   packagedWorkspacePath: () => string | null
   publish: (event: MainMenuAgentEvent) => void
 }
 
 export interface PiAgentService {
-  getState(): MainMenuAgentState
-  sendMessage(request: MainMenuAgentPromptRequest): Promise<MainMenuAgentState>
-  abort(): Promise<MainMenuAgentState>
-  reset(): Promise<MainMenuAgentState>
-  dispose(): void
+  readonly getState: Effect.Effect<MainMenuAgentState>
+  /** Sends a decoded prompt. A Pi failure shows in the returned state, never in the error channel. */
+  readonly sendMessage: (request: MainMenuAgentPromptRequest) => Effect.Effect<MainMenuAgentState>
+  readonly abort: Effect.Effect<MainMenuAgentState, AgentAbortFailed>
+  readonly reset: Effect.Effect<MainMenuAgentState>
+  readonly dispose: Effect.Effect<void>
 }
 
-function piAuthFileLabel() {
-  const customAgentDir = process.env.PI_CODING_AGENT_DIR?.trim()
+function piAuthFileLabel(customAgentDir: string | null) {
   if (customAgentDir) return path.join(customAgentDir, 'auth.json')
   return '~/.pi/agent/auth.json'
 }
 
-function normalizeError(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error)
+function messageOf(error: unknown): string {
+  if (error instanceof AgentSessionFailed) return messageOf(error.cause)
+  return error instanceof Error ? error.message : String(error)
+}
+
+function normalizeError(error: unknown, customAgentDir: string | null) {
+  const message = messageOf(error)
   if (/authentication token has been invalidated|try signing in again/i.test(message)) {
     return [
       message,
       '',
-      `Scene Agent uses Pi auth storage at ${piAuthFileLabel()}.`,
+      `Scene Agent uses Pi auth storage at ${piAuthFileLabel(customAgentDir)}.`,
       'Run `pi`, use `/logout` to remove the stale ChatGPT Plus/Pro (Codex) credentials, then use `/login` and select ChatGPT Plus/Pro (Codex) for the account you want Main Menu to use.',
       'If you keep multiple Codex subscriptions, launch both `pi` and Main Menu with the same `PI_CODING_AGENT_DIR` value to pin this app to a dedicated auth profile.',
     ].join('\n')
@@ -72,15 +95,11 @@ function textFromAgentMessage(message: unknown): string {
   return textFromContent(typed.content) || typed.errorMessage || ''
 }
 
-function importPiSdk(): Promise<typeof import('@mariozechner/pi-coding-agent')> {
-  const dynamicImport = new Function('specifier', 'return import(specifier)') as (
-    specifier: string,
-  ) => Promise<typeof import('@mariozechner/pi-coding-agent')>
-  return dynamicImport('@mariozechner/pi-coding-agent')
-}
+const sessionFailed = (cause: unknown) => new AgentSessionFailed({ message: messageOf(cause), cause })
 
 export function createPiAgentService(options: PiAgentServiceOptions): PiAgentService {
-  let agentSession: import('@mariozechner/pi-coding-agent').AgentSession | null = null
+  const normalize = (error: unknown) => normalizeError(error, options.piCodingAgentDir)
+  let agentSession: AgentSession | null = null
   let agentUnsubscribe: (() => void) | null = null
   let agentMessages: MainMenuAgentMessage[] = []
   let agentStatus: MainMenuAgentState['status'] = 'idle'
@@ -153,6 +172,7 @@ export function createPiAgentService(options: PiAgentServiceOptions): PiAgentSer
     return resolveAgentWorkspace({
       appRoot: options.appRoot,
       packagedWorkspacePath: options.packagedWorkspacePath(),
+      workspaceCatalog: options.workspaceCatalog,
       context: request.context,
     })
   }
@@ -203,7 +223,7 @@ export function createPiAgentService(options: PiAgentServiceOptions): PiAgentSer
     ].join('\n')
   }
 
-  function handlePiEvent(event: import('@mariozechner/pi-coding-agent').AgentSessionEvent) {
+  function handlePiEvent(event: AgentSessionEvent) {
     if (event.type === 'agent_start') {
       agentStatus = 'running'
       agentError = null
@@ -247,11 +267,13 @@ export function createPiAgentService(options: PiAgentServiceOptions): PiAgentSer
     broadcastAgentState()
   }
 
-  // TODO(port:A-CALLBACK): ensurePiAgentSession: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-  async function ensurePiAgentSession(workspace: AgentWorkspace, thinkingLevel: MainMenuAgentThinkingLevel) {
+  const ensurePiAgentSession = Effect.fn('PiAgent.ensureSession')(function* (
+    workspace: AgentWorkspace,
+    thinkingLevel: MainMenuAgentThinkingLevel,
+  ) {
     if (agentSession && agentCwd === workspace.cwd && agentThinkingLevel === thinkingLevel) return agentSession
 
-    if (agentSession && (agentCwd !== workspace.cwd || agentThinkingLevel !== thinkingLevel)) {
+    if (agentSession) {
       const workspaceChanged = agentCwd !== workspace.cwd
       const thinkingChanged = agentThinkingLevel !== thinkingLevel
       disposeSession()
@@ -266,48 +288,62 @@ export function createPiAgentService(options: PiAgentServiceOptions): PiAgentSer
     agentThinkingLevel = thinkingLevel
     broadcastAgentState()
 
-    try {
-      const sdk = await importPiSdk()
-      const sessionDir = path.join(options.sessionRoot(), workspace.projectId ?? 'default')
-      await fs.mkdir(sessionDir, { recursive: true })
-      const authStorage = sdk.AuthStorage.create()
-      const modelRegistry = sdk.ModelRegistry.create(authStorage)
-      const model = modelRegistry.find(MAIN_MENU_AGENT_MODEL.provider, MAIN_MENU_AGENT_MODEL.model)
-      if (!model) throw new Error(`Scene Agent model not found: ${MAIN_MENU_AGENT_MODEL.id}`)
-
-      const result = await sdk.createAgentSession({
-        cwd: workspace.cwd,
-        authStorage,
-        modelRegistry,
-        model,
-        thinkingLevel,
-        sessionManager: sdk.SessionManager.create(workspace.cwd, sessionDir),
-      })
-
-      agentSession = result.session
-      agentSessionId = result.session.sessionId
-      agentSessionFile = result.session.sessionFile ?? null
-      agentUnsubscribe = result.session.subscribe(handlePiEvent)
-
-      addAgentMessage('system', `Scene Agent session ready in ${agentCwd}`)
-      if (result.modelFallbackMessage) addAgentMessage('system', result.modelFallbackMessage)
-      agentStatus = 'idle'
-      broadcastAgentState()
-      return result.session
-    } catch (error) {
-      agentStatus = 'error'
-      agentError = normalizeError(error)
-      addAgentMessage('error', agentError)
-      broadcastAgentState()
-      throw error
+    const sdk = yield* Effect.tryPromise({
+      try: () => import('@mariozechner/pi-coding-agent'),
+      catch: sessionFailed,
+    })
+    const sessionDir = path.join(options.sessionRoot(), workspace.projectId ?? 'default')
+    yield* Effect.tryPromise({ try: () => fs.mkdir(sessionDir, { recursive: true }), catch: sessionFailed })
+    const { authStorage, modelRegistry, model } = yield* Effect.try({
+      try: () => {
+        const authStorage = sdk.AuthStorage.create()
+        const modelRegistry = sdk.ModelRegistry.create(authStorage)
+        return {
+          authStorage,
+          modelRegistry,
+          model: modelRegistry.find(MAIN_MENU_AGENT_MODEL.provider, MAIN_MENU_AGENT_MODEL.model),
+        }
+      },
+      catch: sessionFailed,
+    })
+    if (!model) {
+      const message = `Scene Agent model not found: ${MAIN_MENU_AGENT_MODEL.id}`
+      return yield* new AgentSessionFailed({ message, cause: new Error(message) })
     }
+
+    const result = yield* Effect.tryPromise({
+      try: () =>
+        sdk.createAgentSession({
+          cwd: workspace.cwd,
+          authStorage,
+          modelRegistry,
+          model,
+          thinkingLevel,
+          sessionManager: sdk.SessionManager.create(workspace.cwd, sessionDir),
+        }),
+      catch: sessionFailed,
+    })
+
+    agentSession = result.session
+    agentSessionId = result.session.sessionId
+    agentSessionFile = result.session.sessionFile ?? null
+    agentUnsubscribe = result.session.subscribe(handlePiEvent)
+
+    addAgentMessage('system', `Scene Agent session ready in ${agentCwd}`)
+    if (result.modelFallbackMessage) addAgentMessage('system', result.modelFallbackMessage)
+    agentStatus = 'idle'
+    broadcastAgentState()
+    return result.session
+  })
+
+  function showError(error: unknown) {
+    agentStatus = 'error'
+    agentError = normalize(error)
+    addAgentMessage('error', agentError)
   }
 
-  // TODO(port:A-CALLBACK): sendMessage: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-  async function sendMessage(request: MainMenuAgentPromptRequest): Promise<MainMenuAgentState> {
-    const message = typeof request?.message === 'string' ? request.message.trim() : ''
-    if (message.length === 0) throw new Error('Message is required')
-
+  const sendMessage = Effect.fn('PiAgent.sendMessage')(function* (request: MainMenuAgentPromptRequest) {
+    const message = request.message.trim()
     const workspace = workspaceForRequest(request)
     const thinkingLevel = thinkingLevelForRequest(request)
     addAgentMessage('user', message)
@@ -315,40 +351,45 @@ export function createPiAgentService(options: PiAgentServiceOptions): PiAgentSer
     agentError = null
     broadcastAgentState()
 
-    try {
-      const session = await ensurePiAgentSession(workspace, thinkingLevel)
-      const prompt = formatAgentPrompt({ ...request, message }, agentWorkspace ?? workspace)
-      const sessionOptions = session.isStreaming ? { streamingBehavior: 'steer' as const } : undefined
-      void session.prompt(prompt, sessionOptions).catch((error: unknown) => {
-        agentStatus = 'error'
-        agentError = normalizeError(error)
-        activeTool = null
-        activeAssistantMessageId = null
-        addAgentMessage('error', agentError)
-        broadcastAgentState()
-      })
-    } catch (error) {
-      agentStatus = 'error'
-      agentError = normalizeError(error)
-      addAgentMessage('error', agentError)
-      broadcastAgentState()
-    }
+    yield* ensurePiAgentSession(workspace, thinkingLevel).pipe(
+      Effect.map((session) => {
+        const prompt = formatAgentPrompt({ ...request, message }, agentWorkspace ?? workspace)
+        const sessionOptions = session.isStreaming ? { streamingBehavior: 'steer' as const } : undefined
+        // The prompt runs on after the invoke returns. Its progress and its failure reach the window as state events.
+        void session.prompt(prompt, sessionOptions).catch((error: unknown) => {
+          showError(error)
+          activeTool = null
+          activeAssistantMessageId = null
+          broadcastAgentState()
+        })
+      }),
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          showError(error)
+          broadcastAgentState()
+        }),
+      ),
+    )
 
     return getState()
-  }
+  })
 
-  // TODO(port:A-CALLBACK): abort: it returns `getState()`, which may be a Promise
-  async function abort(): Promise<MainMenuAgentState> {
-    if (agentSession) await agentSession.abort()
+  const abort = Effect.gen(function* () {
+    const session = agentSession
+    if (session) {
+      yield* Effect.tryPromise({
+        try: () => session.abort(),
+        catch: (cause) => new AgentAbortFailed({ message: messageOf(cause), cause }),
+      })
+    }
     agentStatus = 'idle'
     activeTool = null
     addAgentMessage('system', 'Stopped')
     broadcastAgentState()
     return getState()
-  }
+  }).pipe(Effect.withSpan('PiAgent.abort'))
 
-  // TODO(port:A-CALLBACK): reset: it returns `getState()`, which may be a Promise
-  async function reset(): Promise<MainMenuAgentState> {
+  const reset = Effect.sync(() => {
     disposeSession()
     agentMessages = []
     agentStatus = 'idle'
@@ -357,13 +398,13 @@ export function createPiAgentService(options: PiAgentServiceOptions): PiAgentSer
     agentError = null
     broadcastAgentState()
     return getState()
-  }
+  })
 
   return {
-    getState,
+    getState: Effect.sync(getState),
     sendMessage,
     abort,
     reset,
-    dispose: disposeSession,
+    dispose: Effect.sync(disposeSession),
   }
 }

@@ -1,7 +1,9 @@
-// TODO(port:S-STRUCT) MainMenuAppInfo stays a TypeScript type: it uses the type NodeJS.Platform, which has no Schema here.
-import { Schema } from "effect"
+// The types the window and main share. The message types come from the Schemas
+// in desktop/main/ipc-schema.mts through type-only imports: this file compiles to
+// CommonJS for the preload, and Node 20 cannot require() the ESM-only effect.
+import type * as Ipc from '../main/ipc-schema.mjs'
 
-// TODO(port:S-STRUCT) MainMenuAppInfo stays a TypeScript type: it uses the type NodeJS.Platform, which has no Schema here.
+// MainMenuAppInfo stays an interface: main builds it and never decodes it.
 export interface MainMenuAppInfo {
   productName: 'Main Menu'
   version: string
@@ -11,24 +13,9 @@ export interface MainMenuAppInfo {
   rendererUrl: string
 }
 
-export const MainMenuCommand = Schema.Literals(["save-scene", "export-project", "deploy-project", "open-project"])
-export type MainMenuCommand = typeof MainMenuCommand.Type
-
-export const MainMenuCommandEvent = Schema.Struct({
-  command: Schema.mutableKey(MainMenuCommand)
-})
-export type MainMenuCommandEvent = typeof MainMenuCommandEvent.Type
-
-export const MainMenuAgentContext = Schema.Struct({
-  projectId: Schema.mutableKey(Schema.NullOr(Schema.String)),
-  sceneId: Schema.mutableKey(Schema.String),
-  selectedPath: Schema.mutableKey(Schema.NullOr(Schema.String)),
-  selectedId: Schema.mutableKey(Schema.NullOr(Schema.String)),
-  selectedName: Schema.mutableKey(Schema.NullOr(Schema.String)),
-  selectedType: Schema.mutableKey(Schema.NullOr(Schema.String)),
-  selectedAsset: Schema.mutableKey(Schema.NullOr(Schema.String))
-})
-export type MainMenuAgentContext = typeof MainMenuAgentContext.Type
+export type MainMenuCommand = typeof Ipc.MainMenuCommand.Type
+export type MainMenuCommandEvent = typeof Ipc.MainMenuCommandEvent.Type
+export type MainMenuAgentContext = typeof Ipc.MainMenuAgentContext.Type
 
 export const MAIN_MENU_AGENT_MODEL = {
   id: 'openai-codex/gpt-5.5',
@@ -65,39 +52,10 @@ export function mainMenuAgentThinkingLevelOption(
   )
 }
 
-// TODO(port:S-STRUCT) MainMenuAgentPromptRequest stays a TypeScript type: it uses MainMenuAgentThinkingLevel, which stays a TypeScript type.
-export interface MainMenuAgentPromptRequest {
-  message: string
-  context: MainMenuAgentContext
-  thinkingLevel?: MainMenuAgentThinkingLevel
-}
-
-export const MainMenuAgentMessage = Schema.Struct({
-  id: Schema.mutableKey(Schema.String),
-  role: Schema.mutableKey(Schema.Literals(["user", "assistant", "tool", "system", "error"])),
-  text: Schema.mutableKey(Schema.String),
-  timestamp: Schema.mutableKey(Schema.Number)
-})
-export type MainMenuAgentMessage = typeof MainMenuAgentMessage.Type
-
-// TODO(port:S-STRUCT) MainMenuAgentState stays a TypeScript type: it uses MainMenuAgentModelId, which stays a TypeScript type.
-export interface MainMenuAgentState {
-  status: 'idle' | 'running' | 'starting' | 'error'
-  messages: MainMenuAgentMessage[]
-  modelId: MainMenuAgentModelId
-  thinkingLevel: MainMenuAgentThinkingLevel
-  cwd: string | null
-  sessionId: string | null
-  sessionFile: string | null
-  activeTool: string | null
-  error: string | null
-}
-
-// TODO(port:S-STRUCT) MainMenuAgentEvent stays a TypeScript type: it uses MainMenuAgentState, which stays a TypeScript type.
-export interface MainMenuAgentEvent {
-  type: 'state'
-  state: MainMenuAgentState
-}
+export type MainMenuAgentPromptRequest = typeof Ipc.MainMenuAgentPromptRequest.Type
+export type MainMenuAgentMessage = typeof Ipc.MainMenuAgentMessage.Type
+export type MainMenuAgentState = typeof Ipc.MainMenuAgentState.Type
+export type MainMenuAgentEvent = typeof Ipc.MainMenuAgentEvent.Type
 
 export interface MainMenuBridge {
   app: {
