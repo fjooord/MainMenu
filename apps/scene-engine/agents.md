@@ -4,7 +4,7 @@ How to author, edit, and verify scenes programmatically from Claude Code or any 
 
 ## Quick Start
 
-The Scene Engine is a Next.js + React + Tailwind + Zustand app. Each page is a **scene**: a JSON manifest of typed asset objects rendered onto a 1440x1080 stage.
+The Scene Engine is an Effect UI single-page app (`ui/`, built with Vite and Tailwind) with its API server in `server/`. Each page is a **scene**: a JSON manifest of typed asset objects rendered onto a 1440x1080 stage.
 
 The dev server runs at **http://localhost:3000**.
 
@@ -13,7 +13,7 @@ The dev server runs at **http://localhost:3000**.
 - Scene preview: http://localhost:3000/scenes/title
 - Asset upload: http://localhost:3000/upload
 
-Assume the dev server is already running in the user's dev container unless a request or failed health check proves otherwise. Next dev uses hot reload, so scene JSON, public module, component, CSS, and manifest edits should be checked through the running dev server/browser, not by rebuilding.
+Assume the dev server is already running in the user's dev container unless a request or failed health check proves otherwise. The Vite dev server (`npm run dev`) serves the app and the API with hot reload, so scene JSON, public module, component, CSS, and manifest edits should be checked through the running dev server/browser, not by rebuilding.
 
 Start if needed:
 
@@ -33,7 +33,7 @@ Build:
 npm run build
 ```
 
-Do **not** run `npm run build` after routine scene/component edits while the dev server is active. A production build rewrites `.next` and can destabilize a running `next dev` process with stale or missing chunks. Use build only when explicitly requested, before production handoff, or after app-level changes where production compilation is the specific thing being verified.
+Do **not** run `npm run build` after routine scene/component edits while the dev server is active. A production build rewrites `dist/`, which `npm run start` serves. Use build only when explicitly requested, before production handoff, or after app-level changes where production compilation is the specific thing being verified.
 
 Serve production:
 
@@ -75,10 +75,11 @@ The PUT endpoint writes the JSON to disk with stable 2-space formatting.
 
 ```text
 apps/scene-engine/
-  next.config.ts             Next.js configuration
-  tsconfig.json              TypeScript config, strict, @/* path alias
-  postcss.config.mjs         Tailwind PostCSS plugin
-  package.json               Dependencies: next, react, zustand, tailwindcss
+  index.html, vite.config.mts  The single-page app build (ui/main.ts) and, in dev, the API
+  ui/                        The Effect UI app: routes.ts, App.ts, pages/, editor/
+  server/                    The API (server/api/**/route.ts, one table in routes.ts) and server/main.ts
+  tsconfig.json              TypeScript config of the server half, strict, @/* path alias
+  package.json               Dependencies: effect, @effect/ui, vite, tailwindcss
 
   scenes/{id}/scene.json     Scene definitions, one per page, writable by API
 
