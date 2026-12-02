@@ -103,6 +103,8 @@ export function guardMediaLoads(wrapper, obj, options) {
   const onError = (event) => {
     const target = event.target;
     if (!(target instanceof HTMLImageElement || target instanceof HTMLVideoElement || target instanceof HTMLSourceElement)) return;
+    // Only this layer's own media (glyph slots included): a child layer in a group has its own guard and reports its own asset.
+    if (target.closest('[data-media-guard]') !== wrapper) return;
     wrapper.removeEventListener('error', onError, true);
     const url = target.currentSrc || target.src || null;
     reportFailure(options, { ...describeFailure(obj, null), url, status: null, reason: 'media-load' });
@@ -115,5 +117,6 @@ export function guardMediaLoads(wrapper, obj, options) {
     wrapper.dataset.assetError = 'true';
     wrapper.appendChild(overlay);
   };
+  wrapper.dataset.mediaGuard = 'true';
   wrapper.addEventListener('error', onError, true);
 }

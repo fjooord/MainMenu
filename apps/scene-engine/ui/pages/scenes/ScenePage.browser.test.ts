@@ -57,7 +57,15 @@ const missingAssetsApi = {
       objects: [
         { id: 'logo', name: 'Logo', type: 'glyph-group', asset: 'logo-glyph', transform: { x: 10, y: 10, width: 20, height: 20 }, visible: true },
         { id: 'headline', name: 'Headline', type: 'text', transform: { x: 'center', y: 70, width: 'auto', height: 'auto', anchor: 'center' }, properties: { text: 'DEMO TITLE', 'font-size': 96, color: '#ffffff' }, visible: true },
-        { id: 'photo', name: 'Photo', type: 'image', asset: 'photo', transform: { x: 60, y: 10, width: 20, height: 20 }, visible: true },
+        // The image sits in a group, which names no asset: the warning must name the image's own asset.
+        {
+          id: 'frame',
+          name: 'Frame',
+          type: 'group',
+          transform: { x: 60, y: 10, width: 20, height: 20 },
+          children: [{ id: 'photo', name: 'Photo', type: 'image', asset: 'photo', transform: { x: 0, y: 0, width: 100, height: 100 }, visible: true }],
+          visible: true,
+        },
       ],
     },
   },
@@ -71,8 +79,8 @@ const missingAssetsApi = {
   '/api/projects/demo/assets/image/photo.png': { status: 404, contentType: 'text/plain', body: 'Not found' },
 } as const
 
-test('RenderPreview: a layer whose asset answers 404 shows a placeholder, logs AssetLoadFailed, and the rest of the scene renders', { timeout: 30_000 }, () => {
-  const logs: Array<string> = []
+test('RenderPreview: a layer whose asset answers 404 shows a placeholder, warns AssetLoadFailed once on console.warn, and the rest of the scene renders', { timeout: 30_000 }, () => {
+  const logs: Array<{ readonly type: string; readonly text: string }> = []
   return withApp(
     '/scenes/title?project=demo&returnTo=%2F',
     missingAssetsApi,
@@ -91,12 +99,20 @@ test('RenderPreview: a layer whose asset answers 404 shows a placeholder, logs A
       assert.deepStrictEqual(layers, [
         { id: 'logo', failed: true, shown: true },
         { id: 'headline', failed: false, shown: true },
+        { id: 'frame', failed: false, shown: true },
         { id: 'photo', failed: true, shown: true },
       ])
-      const failures = logs.filter((line) => line.includes('AssetLoadFailed'))
-      assert.ok(failures.some((line) => line.includes('/api/projects/demo/assets/glyph/generated/logo-6c18a4c770.svg') && line.includes('404')), failures.join('\n'))
-      assert.ok(failures.some((line) => line.includes('/api/projects/demo/assets/image/photo.png') && line.includes('media-load')), failures.join('\n'))
+      const failures = logs.filter((line) => line.text.includes('AssetLoadFailed'))
+      const glyph = failures.filter((line) => line.text.includes('/api/projects/demo/assets/glyph/generated/logo-6c18a4c770.svg'))
+      const photo = failures.filter((line) => line.text.includes('/api/projects/demo/assets/image/photo.png'))
+      // Each failure reaches the console once, through console.warn, with its asset id, URL and status or reason.
+      assert.deepStrictEqual(glyph.map((line) => line.type), ['warning'], failures.map((line) => `${line.type} ${line.text}`).join('\n'))
+      assert.deepStrictEqual(photo.map((line) => line.type), ['warning'], failures.map((line) => `${line.type} ${line.text}`).join('\n'))
+      assert.match(glyph[0]!.text, /asset=logo-glyph/)
+      assert.match(glyph[0]!.text, /status=404/)
+      assert.match(photo[0]!.text, /asset=photo/)
+      assert.match(photo[0]!.text, /reason=media-load/)
     },
-    { before: async (page) => page.on('console', (message) => logs.push(message.text())) },
+    { before: async (page) => page.on('console', (message) => logs.push({ type: message.type(), text: message.text() })) },
   )
 })

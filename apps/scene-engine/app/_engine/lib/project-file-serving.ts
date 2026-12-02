@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
+import { readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { resolveProjectPaths, safeResolveChild, type ProjectPaths } from '@/lib/project-paths'
 import { Effect, Schema } from "effect"
@@ -75,8 +75,14 @@ export const projectFileResponse = Effect.fn('projectFileResponse')(function* (
   const paths = resolveProjectPaths(projectId)
   if (!paths) return yield* notFound('Project not found')
 
-  const absPath = safeResolveChild(rootForKind(paths, kind), childPath)
+  const root = rootForKind(paths, kind)
+  const absPath = safeResolveChild(root, childPath)
   if (!absPath || !existsSync(absPath)) return yield* notFound('Not found')
+  // safeResolveChild checks the path's text; a symlink inside the folder can still point out of it.
+  // Both real paths are compared before any read, and a file outside the folder is a 404.
+  const [realRoot, realFile] = yield* fsTry('realpath', absPath, () => Promise.all([realpath(root), realpath(absPath)]))
+  const inside = path.relative(realRoot, realFile)
+  if (inside === '' || inside.startsWith('..') || path.isAbsolute(inside)) return yield* notFound('Not found')
 
   const info = yield* fsTry('stat', absPath, () => stat(absPath))
   if (!info.isFile()) return yield* notFound('Not found')
