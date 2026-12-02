@@ -32,7 +32,8 @@ export const matchPattern = (pattern: string, pathname: string): RouteParams | u
   return have.length === want.length ? params : undefined
 }
 
-const notFoundJson = () => Response.json({ error: 'Not found' }, { status: 404 })
+/** No API route matches the URL. The header tells it apart from a route's own 404. */
+const notFoundJson = () => Response.json({ error: 'Not found' }, { status: 404, headers: { 'x-scene-engine-route': 'none' } })
 
 const handleApi = (req: Request, pathname: string): Promise<Response> | Response => {
   for (const route of apiRoutes) {
@@ -152,7 +153,15 @@ export interface HandleOptions {
  */
 export const handle = async (req: Request, options: HandleOptions = {}): Promise<Response | undefined> => {
   const url = new URL(req.url)
-  if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return handleApi(req, url.pathname)
+  if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+    const answer = await handleApi(req, url.pathname)
+    // Next.js answered an unknown /api URL with its HTML 404 page, as any unknown URL; the app's page is the same here.
+    if (answer.status !== 404 || answer.headers.get('x-scene-engine-route') !== 'none' || options.webDir === undefined) return answer
+    return new Response(new Uint8Array(await readFile(path.join(options.webDir, 'index.html'))), {
+      status: 404,
+      headers: { 'content-type': CONTENT_TYPES['.html']!, 'cache-control': 'no-cache' },
+    })
+  }
   // Next.js sent a path with a trailing slash to the same path without it (308).
   if (url.pathname.length > 1 && url.pathname.endsWith('/')) {
     return new Response(null, { status: 308, headers: { location: `${url.pathname.replace(/\/+$/, '') || '/'}${url.search}` } })

@@ -34,7 +34,10 @@ const request = <A>(schema: Wire<A>, path: string, init: RequestInit): Effect.Ef
     })
     if (!res.ok) {
       const body = decodeErrorBody(text)
-      return yield* new ApiError({ status: res.status, message: body._tag === 'Some' ? body.value.error : `HTTP ${res.status}` })
+      if (body._tag === 'Some') return yield* new ApiError({ status: res.status, message: body.value.error })
+      // The old pages read every answer with res.json() first, so a body that is not JSON showed the parse error's text.
+      const parseError = yield* Effect.try({ try: () => JSON.parse(text) as unknown, catch: messageOf }).pipe(Effect.flip, Effect.option)
+      return yield* new ApiError({ status: res.status, message: parseError._tag === 'Some' ? parseError.value : `HTTP ${res.status}` })
     }
     return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(text).pipe(
       Effect.mapError((issue) => new ApiError({ status: res.status, message: `Unexpected answer from ${path}: ${issue.message}` })),

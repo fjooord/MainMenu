@@ -80,6 +80,12 @@ describe('every old Next.js page opens by its URL', () => {
   }
 })
 
+test('an unknown /api URL answers 404 with the HTML page, as Next.js did', async () => {
+  const response = await get('/api/projects/demo/helpers/asset-creation/assets/badge-art')
+  expect(response?.status).toBe(404)
+  expect(response?.headers.get('content-type')).toContain('text/html')
+})
+
 describe('every old redirect lands on the same target', () => {
   for (const [from, status, location] of REDIRECTS) {
     test(`${from} -> ${location}`, async () => {
