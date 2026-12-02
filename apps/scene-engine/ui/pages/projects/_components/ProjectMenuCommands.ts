@@ -8,11 +8,12 @@
 import { Command, Component, Subscription, UiSchema, View } from '@effect/ui'
 import { Html, HtmlFiles } from '@effect/ui/html'
 import { Effect, Layer, Schema, Stream } from 'effect'
-import { MainMenuCommand, MainMenuCommands } from '../../../shared/main-menu-commands'
+import { MenuCommand } from '../../../editor/domain/agent'
+import { DesktopBridge } from '../../../shared/DesktopBridge'
 import { AppNavigation } from '../navigation'
 
 export const ProjectMenuCommandsMessage = UiSchema.TaggedEnum({
-  ChoseMenuCommand: { command: MainMenuCommand },
+  ChoseMenuCommand: { command: MenuCommand },
   FailedProjectAction: { message: Schema.String },
 })
 
@@ -102,7 +103,7 @@ export const ProjectMenuCommandsNoDeps = Html.component({
   subscriptions: () => [
     Subscription.make(
       'main-menu-commands',
-      MainMenuCommands.use((menu) => Effect.succeed(menu.commands)).pipe(
+      DesktopBridge.use((bridge) => Effect.succeed(bridge.commands)).pipe(
         Stream.unwrap,
         Stream.map((command) => ProjectMenuCommandsMessage.ChoseMenuCommand({ command })),
       ),
@@ -111,4 +112,4 @@ export const ProjectMenuCommandsNoDeps = Html.component({
   view: () => View.text(''),
 })
 
-export const ProjectMenuCommands = ProjectMenuCommandsNoDeps.pipe(Component.provide(Layer.mergeAll(MainMenuCommands.layer)))
+export const ProjectMenuCommands = ProjectMenuCommandsNoDeps.pipe(Component.provide(Layer.mergeAll(DesktopBridge.layer)))

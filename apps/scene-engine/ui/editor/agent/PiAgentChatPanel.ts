@@ -11,7 +11,7 @@ import { Effect, Layer, Schema, Stream } from 'effect'
 import { MAIN_MENU_AGENT_MODEL, MAIN_MENU_AGENT_THINKING_LEVELS } from '../../../desktop/types/main-menu'
 import { AgentContext, AgentState, contextFromSelection, initialAgentState, isBusy, roleClass, roleLabel, statusText, ThinkingLevel, thinkingLevelOf } from '../domain/agent'
 import { EditorProviderNoDeps } from '../EditorProvider'
-import { DesktopBridge } from '../services/DesktopBridge'
+import { DesktopBridge } from '../../shared/DesktopBridge'
 
 const PiAgentChatPanelProps = Schema.Struct({ projectId: Schema.NullOr(Schema.String), sceneId: Schema.String })
 

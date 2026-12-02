@@ -26,7 +26,7 @@ import {
   setLayerProperty,
   setSlotAsset,
 } from './domain/scene-ops'
-import { DesktopBridge } from './services/DesktopBridge'
+import { DesktopBridge } from '../shared/DesktopBridge'
 import { EditorApi } from './services/EditorApi'
 
 /** A component's `properties` export: plain data the editor shows as inspector fields. */

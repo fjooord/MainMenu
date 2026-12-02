@@ -5,8 +5,8 @@
  * call fails with BridgeUnavailable.
  */
 import { Context, Effect, Layer, Queue, Schema, Stream } from 'effect'
-import type { MainMenuAgentPromptRequest, MainMenuBridge } from '../../../desktop/types/main-menu'
-import { AgentState, MenuCommand } from '../domain/agent'
+import type { MainMenuAgentPromptRequest, MainMenuBridge } from '../../desktop/types/main-menu'
+import { AgentState, MenuCommand } from '../editor/domain/agent'
 
 /** The bridge is missing, or a bridge call failed. */
 export class BridgeUnavailable extends Schema.TaggedError<BridgeUnavailable>()('BridgeUnavailable', {
