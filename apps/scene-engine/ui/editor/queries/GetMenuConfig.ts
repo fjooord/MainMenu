@@ -14,16 +14,15 @@ export class GetMenuConfig extends Query.Service<GetMenuConfig>()('scene-engine/
   staleTime: '0 seconds',
 }) {
   static readonly layer = this.toLayer(
-    Effect.succeed(({ url }) =>
-      Effect.tryPromise({
-        try: async (signal) => {
-          const response = await fetch(resolveRuntimeUrl(url), { cache: 'no-store', signal })
-          if (!response.ok) throw new Error(`Config ${response.status}`)
-          const json: unknown = await response.json()
-          return json
-        },
-        catch: (cause) => new MenuConfigUnavailable({ message: cause instanceof Error ? cause.message : 'Unable to load config' }),
-      }),
-    ),
+    Effect.gen(function* () {
+      return ({ url }: { readonly url: string }) =>
+        Effect.gen(function* () {
+        const failed = (cause: unknown) => new MenuConfigUnavailable({ message: cause instanceof Error ? cause.message : 'Unable to load config' })
+        const response = yield* Effect.tryPromise({ try: (signal) => fetch(resolveRuntimeUrl(url), { cache: 'no-store', signal }), catch: failed })
+        if (!response.ok) return yield* new MenuConfigUnavailable({ message: `Config ${response.status}` })
+        const json: unknown = yield* Effect.tryPromise({ try: () => response.json(), catch: failed })
+        return json
+      })
+    }),
   )
 }

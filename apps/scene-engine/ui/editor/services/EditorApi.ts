@@ -79,12 +79,14 @@ export class EditorApi extends Context.Service<
           Effect.gen(function* () {
             const cached = schemaCache.get(modulePath)
             if (cached !== undefined) return cached
-            const schema = yield* Effect.tryPromise(async () => {
-              const { resolveRuntimeUrl } = await import('@/renderer/runtime-url')
-              const res = await fetch(resolveRuntimeUrl(modulePath))
-              if (!res.ok) throw new Error(`Failed to fetch ${modulePath}: ${res.status}`)
-              const url = URL.createObjectURL(new Blob([await res.text()], { type: 'application/javascript' }))
-              const mod: { readonly properties?: unknown } = await import(/* @vite-ignore */ url)
+            const failed = (cause: unknown) => new ApiError({ status: 0, message: messageOf(cause) })
+            const schema = yield* Effect.gen(function* () {
+              const { resolveRuntimeUrl } = yield* Effect.tryPromise({ try: () => import('@/renderer/runtime-url'), catch: failed })
+              const res = yield* Effect.tryPromise({ try: () => fetch(resolveRuntimeUrl(modulePath)), catch: failed })
+              if (!res.ok) return yield* new ApiError({ status: res.status, message: `Failed to fetch ${modulePath}: ${res.status}` })
+              const text = yield* Effect.tryPromise({ try: () => res.text(), catch: failed })
+              const url = URL.createObjectURL(new Blob([text], { type: 'application/javascript' }))
+              const mod: { readonly properties?: unknown } = yield* Effect.tryPromise({ try: () => import(/* @vite-ignore */ url), catch: failed })
               return isPropertySchema(mod.properties) ? mod.properties : null
             }).pipe(
               Effect.tapError((cause) => Effect.sync(() => console.warn('[component-schema-loader] failed to load', modulePath, cause))),

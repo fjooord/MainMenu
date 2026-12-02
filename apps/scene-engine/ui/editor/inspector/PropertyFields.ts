@@ -143,6 +143,7 @@ const PropertyInput = <M>(h: Html.H<M>, def: PropertyDef, value: unknown, onChan
 const PropertyField = <M>(
   h: Html.H<M>,
   options: {
+    readonly key: string
     readonly id: string
     readonly propertyKey: string
     readonly def: PropertyDef
@@ -154,7 +155,7 @@ const PropertyField = <M>(
   const { id, def, state } = options
   const description = def.description
   return h.div
-    .key(options.propertyKey)
+    .key(options.key)
     .class('flex items-center gap-2 min-h-[22px] mb-[3px]')
     .children(
       h.div.class('w-20 shrink-0 min-w-0').children(
@@ -175,6 +176,7 @@ const PropertyField = <M>(
 export const PropertySection = <M>(
   h: Html.H<M>,
   options: {
+    readonly key: string
     readonly section: Section
     readonly values: Readonly<Record<string, unknown>>
     readonly depth?: number
@@ -191,7 +193,7 @@ export const PropertySection = <M>(
   const collapsed = canCollapse && !state.isOpen(section.id, byDefault)
   const descriptionId = `section:${section.id}`
   return h.div
-    .key(section.id)
+    .key(options.key)
     .class(top ? 'mt-1.5 rounded border border-[#333] bg-[#1a1a1a]' : 'mt-1')
     .attr('style', top ? undefined : `margin-left: ${depth * 8}px;`)
     .children(
@@ -222,9 +224,9 @@ export const PropertySection = <M>(
       !collapsed &&
         h.div.class(top ? 'pt-1.5 pb-1.5 px-2' : 'pt-1').children(
           Object.entries(section.properties ?? {}).map(([key, def]) =>
-            PropertyField(h, { id: `field:${section.id}/${key}`, propertyKey: key, def, value: values[key], state, onChange: options.onChange }),
+            PropertyField(h, { key, id: `field:${section.id}/${key}`, propertyKey: key, def, value: values[key], state, onChange: options.onChange }),
           ),
-          (section.sections ?? []).map((child) => PropertySection(h, { section: child, values, depth: depth + 1, state, onChange: options.onChange })),
+          (section.sections ?? []).map((child) => PropertySection(h, { key: child.id, section: child, values, depth: depth + 1, state, onChange: options.onChange })),
         ),
       description &&
         state.openDescription === descriptionId &&

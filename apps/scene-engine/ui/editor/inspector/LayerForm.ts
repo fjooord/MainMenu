@@ -52,73 +52,77 @@ const AspectSource = Schema.Struct({
 })
 type AspectSource = typeof AspectSource.Type
 
+/** The asset's size could not be read. */
+class AspectRatioUnavailable extends Schema.TaggedError<AspectRatioUnavailable>()('AspectRatioUnavailable', {}) {}
+
 const ratioCache = new Map<string, Promise<number | null>>()
 
-const measuredRatio = (layerId: string | null): number | null => {
-  if (!layerId) return null
-  const element = document.querySelector<HTMLElement>(`[data-layer-id="${CSS.escape(layerId)}"]`)
-  const rect = element?.getBoundingClientRect()
-  return rect && rect.width > 0 && rect.height > 0 ? rect.width / rect.height : null
-}
-
-const svgRatio = (text: string): number | null => {
-  const svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement
-  const [, , width = 0, height = 0] = (svg.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number)
-  if (width > 0 && height > 0) return width / height
-  const w = Number.parseFloat(svg.getAttribute('width') ?? '')
-  const h = Number.parseFloat(svg.getAttribute('height') ?? '')
-  return w > 0 && h > 0 ? w / h : null
-}
-
-const mediaRatio = (type: string, src: string): Promise<number | null> =>
-  new Promise((resolve) => {
-    if (type === 'image') {
-      const image = new Image()
-      image.onload = () => resolve(image.naturalWidth > 0 && image.naturalHeight > 0 ? image.naturalWidth / image.naturalHeight : null)
-      image.onerror = () => resolve(null)
-      image.src = src
-      return
-    }
-    const video = document.createElement('video')
-    video.preload = 'metadata'
-    video.onloadedmetadata = () => resolve(video.videoWidth > 0 && video.videoHeight > 0 ? video.videoWidth / video.videoHeight : null)
-    video.onerror = () => resolve(null)
-    video.src = src
-  })
-
-const resolveRatio = (source: AspectSource): Promise<number | null> => {
-  if (source.type === null) return Promise.resolve(measuredRatio(source.layerId))
-  if (source.manifestRatio !== null && source.manifestRatio > 0) return Promise.resolve(source.manifestRatio)
-  const key = `${source.type}:${source.src ?? source.layerId ?? ''}`
-  const cached = ratioCache.get(key)
-  if (cached) return cached
-  const { type, src, layerId } = source
-  const promise = (async () => {
-    if (src !== null) {
-      const url = resolveRuntimeUrl(src)
-      if (src.endsWith('.svg')) {
-        try {
-          const response = await fetch(url)
-          if (response.ok) return svgRatio(await response.text())
-        } catch {
-          return measuredRatio(layerId)
-        }
-      }
-      if (type === 'image' || type === 'video') return mediaRatio(type, url)
-    }
-    return measuredRatio(layerId)
-  })()
-  ratioCache.set(key, promise)
-  return promise
-}
-
 /** Resolves the aspect ratio of the layer's asset, again whenever the asset changes. */
-export const ResolveAspectRatio = Mount.makeStream('ResolveAspectRatio', { args: { source: AspectSource } }, (_node: HTMLElement, _args, changes) =>
-  changes.pipe(
-    Stream.switchMap(({ source }) => Stream.fromEffect(Effect.promise(() => resolveRatio(source)))),
+export const ResolveAspectRatio = Mount.makeStream('ResolveAspectRatio', { args: { source: AspectSource } }, (_node: HTMLElement, _args, changes) => {
+    const measuredRatio = (layerId: string | null): number | null => {
+      if (!layerId) return null
+      const element = document.querySelector<HTMLElement>(`[data-layer-id="${CSS.escape(layerId)}"]`)
+      const rect = element?.getBoundingClientRect()
+      return rect && rect.width > 0 && rect.height > 0 ? rect.width / rect.height : null
+    }
+
+    const svgRatio = (text: string): number | null => {
+      const svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement
+      const [, , width = 0, height = 0] = (svg.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number)
+      if (width > 0 && height > 0) return width / height
+      const w = Number.parseFloat(svg.getAttribute('width') ?? '')
+      const h = Number.parseFloat(svg.getAttribute('height') ?? '')
+      return w > 0 && h > 0 ? w / h : null
+    }
+
+    const mediaRatio = (type: string, src: string): Promise<number | null> =>
+      new Promise((resolve) => {
+        if (type === 'image') {
+          const image = new Image()
+          image.onload = () => resolve(image.naturalWidth > 0 && image.naturalHeight > 0 ? image.naturalWidth / image.naturalHeight : null)
+          image.onerror = () => resolve(null)
+          image.src = src
+          return
+        }
+        const video = document.createElement('video')
+        video.preload = 'metadata'
+        video.onloadedmetadata = () => resolve(video.videoWidth > 0 && video.videoHeight > 0 ? video.videoWidth / video.videoHeight : null)
+        video.onerror = () => resolve(null)
+        video.src = src
+      })
+
+    const resolveRatio = (source: AspectSource): Promise<number | null> => {
+      if (source.type === null) return Promise.resolve(measuredRatio(source.layerId))
+      if (source.manifestRatio !== null && source.manifestRatio > 0) return Promise.resolve(source.manifestRatio)
+      const key = `${source.type}:${source.src ?? source.layerId ?? ''}`
+      const cached = ratioCache.get(key)
+      if (cached) return cached
+      const { type, src, layerId } = source
+      const promise = (async () => {
+        if (src !== null) {
+          const url = resolveRuntimeUrl(src)
+          if (src.endsWith('.svg')) {
+            try {
+              const response = await fetch(url)
+              if (response.ok) return svgRatio(await response.text())
+            } catch {
+              return measuredRatio(layerId)
+            }
+          }
+          if (type === 'image' || type === 'video') return mediaRatio(type, url)
+        }
+        return measuredRatio(layerId)
+      })()
+      ratioCache.set(key, promise)
+      return promise
+    }
+  return changes.pipe(
+    Stream.switchMap(({ source }) =>
+      Stream.fromEffect(Effect.tryPromise({ try: () => resolveRatio(source), catch: () => new AspectRatioUnavailable() }).pipe(Effect.orElseSucceed(() => null))),
+    ),
     Stream.map((ratio: number | null) => (ratio !== null && Number.isFinite(ratio) && ratio > 0 ? ratio : null)),
-  ),
-)
+  )
+})
 
 // ---------------------------------------------------------------------------
 // The component
@@ -469,6 +473,7 @@ export const LayerFormNoDeps = LayerFormDef.make({
             children: [
               ...sections.map((section) =>
                 PropertySection(h, {
+                  key: section.id,
                   section,
                   values: isMedia ? { ...MEDIA_PROPERTY_DEFAULTS, ...props } : props,
                   state,
@@ -478,6 +483,7 @@ export const LayerFormNoDeps = LayerFormDef.make({
               layerType !== 'effect' &&
                 orphans.length > 0 &&
                 PropertySection(h, {
+                  key: 'general',
                   section: buildGeneralSection(orphans),
                   values: Object.fromEntries(orphans),
                   state,
@@ -496,6 +502,7 @@ export const LayerFormNoDeps = LayerFormDef.make({
             title: 'Properties',
             children: Object.entries(manifest.properties).map(([propName, schema]) =>
               FieldRow(h, {
+                key: propName,
                 label: propName,
                 children: ManifestPropertyField(h, { schema, value: props[propName], onChange: field(`properties.${propName}`) }),
               }),

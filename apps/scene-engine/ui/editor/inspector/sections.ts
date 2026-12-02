@@ -258,6 +258,7 @@ export const SlotsSection = <M, R>(
           title: 'Media',
           children: MEDIA_FIELDS.map(({ key, label, round }) =>
             FieldRow(h, {
+              key,
               label,
               children: RangedInput(h, {
                 value: properties[key] ?? MEDIA_DEFAULTS[key],

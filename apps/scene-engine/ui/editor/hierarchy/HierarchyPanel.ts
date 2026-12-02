@@ -81,12 +81,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 const Row = (
   h: Html.H<typeof HierarchyPanelMessage.Type>,
-  layer: Record<string, unknown>,
-  path: string,
-  depth: number,
-  state: { readonly model: HierarchyPanelModel; readonly selectedPath: string | null },
+  options: {
+    readonly key: string
+    readonly layer: Record<string, unknown>
+    readonly depth: number
+    readonly model: HierarchyPanelModel
+    readonly selectedPath: string | null
+  },
 ): View.Content<typeof HierarchyPanelMessage.Type> => {
-  const { model, selectedPath } = state
+  const { key: path, layer, depth, model, selectedPath } = options
   const children = Array.isArray(layer.children) ? layer.children.filter(isRecord) : []
   const hasChildren = children.length > 0
   const isCollapsed = model.collapsed.includes(path)
@@ -149,7 +152,7 @@ const Row = (
       ),
     hasChildren &&
       !isCollapsed &&
-      h.ul.class('list-none p-0 m-0').children(children.map((child, i) => Row(h, child, `${path}.children.${i}`, depth + 1, state))),
+      h.ul.class('list-none p-0 m-0').children(children.map((child, i) => Row(h, { key: `${path}.children.${i}`, layer: child, depth: depth + 1, model, selectedPath }))),
   )
 }
 
@@ -253,7 +256,7 @@ export const HierarchyPanel = Html.component({
               .children(
                 h.ul
                   .class('m-0 list-none p-0')
-                  .children(layers.flatMap((layer, i) => (isRecord(layer) ? [Row(h, layer, String(i), 0, { model, selectedPath })] : []))),
+                  .children(layers.flatMap((layer, i) => (isRecord(layer) ? [Row(h, { key: String(i), layer, depth: 0, model, selectedPath })] : []))),
               ),
           ),
         PiAgentChatPanel(h, { props: { projectId: h.props.projectId, sceneId: h.props.sceneId } }),

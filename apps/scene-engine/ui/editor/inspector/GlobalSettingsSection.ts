@@ -36,7 +36,7 @@ export const GlobalSettingsSectionMessage = UiSchema.TaggedEnum({
   ClickedReset: {},
 })
 
-const checkbox = <M>(h: Html.H<M>, checked: boolean, onChange: (checked: boolean) => M) =>
+const Checkbox = <M>(h: Html.H<M>, checked: boolean, onChange: (checked: boolean) => M) =>
   h.input
     .attr('type', 'checkbox')
     .checked(checked)
@@ -81,14 +81,14 @@ export const GlobalSettingsSection = Html.component({
         title: 'Post-Processing',
         open: open('post'),
         onToggle: toggle('post'),
-        children: [FieldRow(h, { label: 'Enabled', children: checkbox(h, settings.enabled, (enabled) => edit({ ...settings, enabled })) })],
+        children: [FieldRow(h, { label: 'Enabled', children: Checkbox(h, settings.enabled, (enabled) => edit({ ...settings, enabled })) })],
       }),
       CollapsibleSection(h, {
         title: 'Grain',
         open: open('grain'),
         onToggle: toggle('grain'),
         children: [
-          FieldRow(h, { label: 'Enable', children: checkbox(h, settings.grain.enabled, (enabled) => grain({ enabled })) }),
+          FieldRow(h, { label: 'Enable', children: Checkbox(h, settings.grain.enabled, (enabled) => grain({ enabled })) }),
           FieldRow(h, { label: 'Intensity', children: RangedInput(h, { value: settings.grain.opacity, min: 0, max: 0.35, step: 0.005, onChange: (opacity) => grain({ opacity }) }) }),
           FieldRow(h, { label: 'Density', children: RangedInput(h, { value: settings.grain.frequency, min: 0.25, max: 1.6, step: 0.01, onChange: (frequency) => grain({ frequency }) }) }),
           FieldRow(h, { label: 'Contrast', children: RangedInput(h, { value: settings.grain.contrast, min: 0.55, max: 2.2, step: 0.01, onChange: (contrast) => grain({ contrast }) }) }),
@@ -110,7 +110,7 @@ export const GlobalSettingsSection = Html.component({
         open: open('vignette'),
         onToggle: toggle('vignette'),
         children: [
-          FieldRow(h, { label: 'Enable', children: checkbox(h, settings.vignette.enabled, (enabled) => vignette({ enabled })) }),
+          FieldRow(h, { label: 'Enable', children: Checkbox(h, settings.vignette.enabled, (enabled) => vignette({ enabled })) }),
           FieldRow(h, { label: 'Intensity', children: RangedInput(h, { value: settings.vignette.intensity, min: 0, max: 1, step: 0.01, onChange: (intensity) => vignette({ intensity }) }) }),
           FieldRow(h, { label: 'Size', children: RangedInput(h, { value: settings.vignette.size, min: 0, max: 1, step: 0.01, onChange: (size) => vignette({ size }) }) }),
           FieldRow(h, {

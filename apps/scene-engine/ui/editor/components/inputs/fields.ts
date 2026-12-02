@@ -13,8 +13,8 @@ export const SELECT_CLASS =
   'w-full bg-[#222] border border-[#333] text-gray-300 text-[11px] font-mono px-1 py-[3px] rounded-sm focus:border-[#4a8fc2] focus:outline-none'
 
 /** A label on the left and a control on the right. */
-export const FieldRow = <M, C extends View.Children<M> | View.Content<M, any>>(h: Html.H<M>, options: { readonly label: string; readonly children: C }) =>
-  h.div.class('flex items-center gap-2 min-h-[22px] mb-[3px]').children(
+export const FieldRow = <M, C extends View.Children<M> | View.Content<M, any>>(h: Html.H<M>, options: { readonly label: string; readonly key?: string; readonly children: C }) =>
+  (options.key === undefined ? h.div : h.div.key(options.key)).class('flex items-center gap-2 min-h-[22px] mb-[3px]').children(
     h.label.class('group w-20 shrink-0 select-none min-w-0').children(OverflowText(h, { text: options.label, className: 'text-[12px] text-gray-300 truncate block' })),
     h.div.class('flex-1 min-w-0').children(options.children),
   )
