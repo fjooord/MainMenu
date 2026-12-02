@@ -10,6 +10,8 @@ declare module '@/renderer/scene-renderer' {
       readonly projectId?: string | null
       readonly postProcessing?: PostProcessingSettings | undefined
       readonly runtime?: { readonly projectId: string | null; readonly navigate: (sceneId: string) => void }
+      /** A layer's asset failed to load; the renderer drew a placeholder for it. */
+      readonly onAssetError?: (report: import('../../shared/asset-failures').AssetFailureReport) => void
     },
   ): Promise<void>
 }

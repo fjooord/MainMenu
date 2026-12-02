@@ -1,4 +1,5 @@
 import { getRenderer } from './asset-renderers/index.js';
+import { describeFailure, guardMediaLoads, placeholderFor, reportFailure } from './asset-failure.js';
 import { loadRegistry, resolveAsset } from './asset-registry.js';
 import { syncMediaSurface } from './media-surface.js';
 import { applyTransform, applyAppearance } from './positioning.js';
@@ -197,7 +198,15 @@ async function mountObject(parent, obj, beforeEl = null, path = '', options = {}
   }
   if (obj.visible === false && obj.type !== 'audio') return null;
 
-  const wrapper = await getRenderer(obj.type)(obj, entry, options);
+  // A layer whose asset fails shows a placeholder; the rest of the scene renders.
+  let wrapper;
+  try {
+    wrapper = await getRenderer(obj.type)(obj, entry, options);
+  } catch (error) {
+    reportFailure(options, describeFailure(obj, error));
+    wrapper = placeholderFor(obj);
+  }
+  guardMediaLoads(wrapper, obj, options);
   wrapper.dataset.layerId = obj.id;
   wrapper.dataset.scenePath = path;
   wrapper.dataset.layerType = obj.type;
