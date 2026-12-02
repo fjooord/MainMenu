@@ -84,3 +84,5 @@ docs/.changesets/
 
 # Scene Engine: the @effect/ui mirror tarballs (npm run mirror fetches them)
 apps/scene-engine/.mirror/
+apps/scene-engine/dist-A/
+apps/scene-engine/dist-B/
