@@ -1,0 +1,15 @@
+{
+  "id": "split-001-target",
+  "projectId": "demo",
+  "screenId": "title-card",
+  "parentId": "root",
+  "splitId": "split-001",
+  "kind": "target",
+  "label": "Target: extract the yellow menu button group",
+  "imagePath": "nodes/split-001-target/image.webp",
+  "depth": 1,
+  "status": "pending_model",
+  "instruction": "extract the yellow menu button group",
+  "createdAt": "2026-11-30T12:00:00.000Z",
+  "updatedAt": "2026-11-30T12:00:00.000Z"
+}

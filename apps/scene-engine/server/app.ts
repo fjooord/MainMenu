@@ -94,6 +94,53 @@ const staticFile = async (webDir: string, pathname: string): Promise<Response | 
   return new Response(new Uint8Array(await readFile(file)), { headers })
 }
 
+/**
+ * Each page URL of the old Next.js app, and how its page found its record.
+ * `check` names the page-data route that runs the same lookup the old server
+ * page ran before notFound(); a 404 from it makes the page's status 404.
+ * Pages with no `check` (the editor and the scene preview were client pages)
+ * always answered 200.
+ */
+const PAGES: ReadonlyArray<{ readonly pattern: string; readonly check?: (params: RouteParams) => string }> = [
+  { pattern: '/' },
+  { pattern: '/editor' },
+  { pattern: '/scenes/:id' },
+  ...[
+    '/projects/:projectId',
+    '/projects/:projectId/assets',
+    '/projects/:projectId/asset-workbench',
+    '/projects/:projectId/asset-workbench/assets/:assetId',
+    '/projects/:projectId/component-workbench',
+    '/projects/:projectId/screen-breakdown',
+    '/projects/:projectId/screen-breakdown/screens/:screenId',
+  ].map((pattern) => ({ pattern, check: (params: RouteParams) => `/api/pages${fill(pattern, params)}` })),
+  // The settings and upload pages looked up the project only.
+  ...['/projects/:projectId/settings', '/projects/:projectId/assets/upload'].map((pattern) => ({
+    pattern,
+    check: (params: RouteParams) => `/api/pages${fill('/projects/:projectId', params)}`,
+  })),
+]
+
+const fill = (pattern: string, params: RouteParams) =>
+  pattern.replace(/:(\w+)/g, (_, name: string) => encodeURIComponent(String(params[name])))
+
+/**
+ * The status the old app sent for a page URL: 404 for an unknown URL, for
+ * /upload and /asset-library with no project to open, and for a page whose
+ * project, asset or screen is missing; else 200. The app shows its 404 view
+ * for each of these by itself.
+ */
+const pageStatus = async (req: Request, url: URL): Promise<number> => {
+  for (const page of PAGES) {
+    const params = matchPattern(page.pattern, url.pathname)
+    if (params === undefined) continue
+    if (page.check === undefined) return 200
+    const answer = await handleApi(new Request(new URL(page.check(params), url.origin), { headers: req.headers }), page.check(params))
+    return answer.status === 404 ? 404 : 200
+  }
+  return 404
+}
+
 export interface HandleOptions {
   /** The built app folder. Unset in dev, where Vite serves the app. */
   readonly webDir?: string | undefined
@@ -118,6 +165,7 @@ export const handle = async (req: Request, options: HandleOptions = {}): Promise
   if (file !== undefined) return file
   if (url.pathname.startsWith(APP_ASSETS)) return new Response('Not found', { status: 404 })
   return new Response(new Uint8Array(await readFile(path.join(options.webDir, 'index.html'))), {
+    status: await pageStatus(req, url),
     headers: { 'content-type': CONTENT_TYPES['.html']!, 'cache-control': 'no-cache' },
   })
 }

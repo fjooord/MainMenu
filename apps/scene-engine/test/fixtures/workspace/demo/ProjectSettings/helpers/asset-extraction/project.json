@@ -1,0 +1,14 @@
+{
+  "id": "demo",
+  "name": "Demo",
+  "screens": [
+    {
+      "id": "title-card",
+      "name": "Title Card",
+      "createdAt": "2026-11-30T12:00:00.000Z",
+      "updatedAt": "2026-11-30T12:00:00.000Z"
+    }
+  ],
+  "createdAt": "2026-11-30T12:00:00.000Z",
+  "updatedAt": "2026-11-30T12:00:00.000Z"
+}
