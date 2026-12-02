@@ -2,6 +2,7 @@
   "lane": "effect",
   "exclude": [
     "app/_engine/lib/invariant.ts",
+    "app/_engine/lib/component-schema-loader.ts",
     "tools",
     "app/editor",
     "app/_engine/store",
@@ -12,6 +13,7 @@
   ],
   "reason": {
     "app/_engine/lib/invariant.ts": "The copy of @codecaine/invariant, the one module that may throw (plan question Q3)",
+    "app/_engine/lib/component-schema-loader.ts": "Browser code: it fetches a component module and imports it from a blob URL for the editor's React hook useSceneLoader, so it moves with the UI in batch 5.3",
     "tools": "asset-creation-loop is a standalone agent CLI with no package.json; it imports playwright, which no manifest of the unit installs, so it cannot type-check or run here. asset-extraction-pipeline is Python",
     "app/editor": "The editor's client code (React UI), ported with the UI in batch 5.3",
     "app/_engine/store": "The editor's client store (zustand, React UI), ported with the UI in batch 5.3",

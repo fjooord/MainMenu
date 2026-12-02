@@ -93,7 +93,7 @@ export type EventBinding = typeof EventBinding.Type
 export const SceneObjectType = Schema.Literals(["video", "image", "audio", "glyph-group", "text", "effect", "component", "group"])
 export type SceneObjectType = typeof SceneObjectType.Type
 
-// TODO(port:S-STRUCT) SceneObject stays a TypeScript type: it refers to itself, and a recursive Schema needs Schema.suspend.
+// A plain interface: scene files are the editor's own output, stored as sent, and no server code decodes them.
 export interface SceneObject {
   id: string
   name?: string
@@ -109,7 +109,7 @@ export interface SceneObject {
   children?: SceneObject[]
 }
 
-// TODO(port:S-STRUCT) SceneJson stays a TypeScript type: it uses SceneObject, which stays a TypeScript type.
+// A plain interface, like SceneObject.
 export interface SceneJson {
   id: string
   name: string

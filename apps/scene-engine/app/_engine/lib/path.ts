@@ -4,13 +4,13 @@ export function resolveObject(
   scene: SceneJson,
   path: string,
 ): Record<string, unknown> | null {
-  const parts = path.split('.children.').map(Number)
-  let current: Record<string, unknown> = scene.objects[parts[0]] as unknown as Record<string, unknown>
+  const [first = Number.NaN, ...rest] = path.split('.children.').map(Number)
+  let current = scene.objects[first] as unknown as Record<string, unknown> | undefined
   if (!current) return null
-  for (let i = 1; i < parts.length; i++) {
+  for (const index of rest) {
     const children = current.children as Record<string, unknown>[] | undefined
     if (!children) return null
-    current = children[parts[i]]
+    current = children[index]
     if (!current) return null
   }
   return current
@@ -27,15 +27,15 @@ export function resolveObjectEl(
   stage: HTMLElement,
 ): HTMLElement | null {
   const parts = path.split('.children.').map(Number)
+  const [first = Number.NaN, ...rest] = parts
   const topLayerEls = stage.querySelectorAll<HTMLElement>(':scope > [data-layer-id]')
-  const topEl = topLayerEls[parts[0]]
+  const topEl = topLayerEls[first]
   if (!topEl || parts.length === 1) return topEl ?? null
 
-  let currentLayer: Record<string, unknown> = scene.objects[parts[0]] as unknown as Record<string, unknown>
+  let currentLayer: Record<string, unknown> = scene.objects[first] as unknown as Record<string, unknown>
   let currentEl: Element = topEl
 
-  for (let depth = 1; depth < parts.length; depth++) {
-    const childIndex = parts[depth]
+  for (const childIndex of rest) {
     const children = (currentLayer.children ?? []) as Record<string, unknown>[]
     const child = children[childIndex]
     if (!child) return null
@@ -54,7 +54,7 @@ export function resolveObjectEl(
     if (child.type) {
       let foreignIndex = 0
       for (let i = 0; i < childIndex; i++) {
-        if (children[i] && children[i].type) foreignIndex++
+        if (children[i]?.type) foreignIndex++
       }
       const foreignObjects = currentEl.querySelectorAll(':scope > svg > foreignObject')
         ?? currentEl.querySelectorAll('svg > foreignObject')

@@ -1,11 +1,14 @@
 import { writeFile, mkdir } from 'fs/promises'
 import { existsSync } from 'fs'
 import path from 'path'
+import { Effect } from 'effect'
 import { NextResponse } from 'next/server'
 import { isAssetType, validateUpload, slugifyFilename } from '@/lib/asset-types'
-import { assetRegistryPath, readAssetRegistry, writeAssetRegistry } from '@/lib/asset-library'
+import { assetRegistryPathEffect, readAssetRegistryEffect, writeAssetRegistryEffect } from '@/lib/asset-library'
 import { resolveProjectPaths } from '@/lib/project-paths'
-import type { AssetType } from '@/types/scene'
+import { badRequest, fsTry, notFound, RouteFailure } from '@/server/errors'
+import { runRoute } from '@/server/runtime'
+import type { AssetContainer } from '@/types/scene'
 
 function titleCaseFamily(slug: string): string {
   return slug
@@ -22,81 +25,69 @@ function uniqueSlug(base: string, used: Set<string>): string {
   return `${base}-${index}`
 }
 
-// TODO(port:A-FN): POST: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-export async function POST(req: Request) {
-  try {
-    const form = await req.formData()
-    const file = form.get('file')
-    if (!(file instanceof File)) {
-      return NextResponse.json({ error: 'No file uploaded' }, { status: 400 })
-    }
-    const typeRaw = form.get('type')
-    if (typeof typeRaw !== 'string' || typeRaw === '') {
-      return NextResponse.json({ error: 'Missing type' }, { status: 400 })
-    }
+const formText = (form: FormData, key: string) => {
+  const value = form.get(key)
+  return typeof value === 'string' ? value : null
+}
 
-    const result = validateUpload({ type: typeRaw, mime: file.type, filename: file.name })
-    if (!result.ok) {
-      return NextResponse.json({ error: result.error }, { status: 400 })
-    }
-    if (!isAssetType(typeRaw)) {
-      return NextResponse.json({ error: 'Invalid asset type' }, { status: 400 })
-    }
-    const type: AssetType = typeRaw
-    const labelRaw = form.get('label')
-    const label = typeof labelRaw === 'string' && labelRaw.trim() ? labelRaw.trim() : undefined
-    const projectRaw = form.get('projectId')
-    const projectId = typeof projectRaw === 'string' && projectRaw.trim() ? projectRaw.trim() : null
-    if (!projectId) {
-      return NextResponse.json({ error: 'Missing projectId' }, { status: 400 })
-    }
-    const projectPaths = resolveProjectPaths(projectId)
-    if (!projectPaths) {
-      return NextResponse.json({ error: 'Project not found' }, { status: 404 })
-    }
+export function POST(req: Request) {
+  return runRoute(
+    Effect.gen(function* () {
+      const form = yield* Effect.tryPromise({ try: () => req.formData(), catch: () => badRequest('Invalid form data') })
+      const file = form.get('file')
+      if (!(file instanceof File)) return yield* badRequest('No file uploaded')
+      const typeRaw = formText(form, 'type')
+      if (!typeRaw) return yield* badRequest('Missing type')
 
-    const { slug, ext } = slugifyFilename(file.name)
-    const registry = readAssetRegistry(projectId)
-    const id = uniqueSlug(slug, new Set(Object.keys(registry)))
-    const dir = projectPaths.mediaDir(type)
-    if (!existsSync(dir)) {
-      await mkdir(dir, { recursive: true })
-    }
-    const filename = ext ? `${id}.${ext}` : id
-    const diskPath = path.join(dir, filename)
-    await writeFile(diskPath, Buffer.from(await file.arrayBuffer()))
+      const result = validateUpload({ type: typeRaw, mime: file.type, filename: file.name })
+      if (!result.ok) return yield* badRequest(result.error)
+      if (!isAssetType(typeRaw)) return yield* badRequest('Invalid asset type')
+      const type = typeRaw
+      const label = formText(form, 'label')?.trim() || undefined
+      const projectId = formText(form, 'projectId')?.trim() || null
+      if (!projectId) return yield* badRequest('Missing projectId')
+      const projectPaths = resolveProjectPaths(projectId)
+      if (!projectPaths) return yield* notFound('Project not found')
 
-    const logicalFile = type === 'font' ? `/fonts/${filename}` : `/assets/${type}/${filename}`
-    const now = new Date().toISOString()
-    registry[id] = {
-      type,
-      file: logicalFile,
-      label,
-      scope: 'project',
-      projectIds: [projectId],
-      createdAt: now,
-      updatedAt: now,
-    }
-    if (type === 'font') {
-      registry[id].family = titleCaseFamily(id)
-      registry[id].weight = 400
-      registry[id].style = 'normal'
-    }
-    await mkdir(path.dirname(assetRegistryPath(projectId)), { recursive: true })
-    writeAssetRegistry(registry, projectId)
+      const name = slugifyFilename(file.name)
+      if (!name) return yield* new RouteFailure({ status: 500, error: 'Filename slugified to empty string' })
+      const { slug, ext } = name
+      const registry = yield* readAssetRegistryEffect(projectId)
+      const id = uniqueSlug(slug, new Set(Object.keys(registry)))
+      const dir = projectPaths.mediaDir(type)
+      if (!existsSync(dir)) yield* fsTry('mkdir', dir, () => mkdir(dir, { recursive: true }))
+      const filename = ext ? `${id}.${ext}` : id
+      const diskPath = path.join(dir, filename)
+      const bytes = yield* Effect.tryPromise({ try: () => file.arrayBuffer(), catch: () => badRequest('Upload could not be read') })
+      yield* fsTry('write', diskPath, () => writeFile(diskPath, Buffer.from(bytes)))
 
-    return NextResponse.json({
-      id,
-      type,
-      file: registry[id].file,
-      label: registry[id].label,
-      scope: 'project',
-      projectIds: [projectId],
-    })
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Upload failed' },
-      { status: 500 },
-    )
-  }
+      const logicalFile = type === 'font' ? `/fonts/${filename}` : `/assets/${type}/${filename}`
+      const now = new Date().toISOString()
+      const entry: AssetContainer = {
+        type,
+        file: logicalFile,
+        ...(label !== undefined ? { label } : {}),
+        scope: 'project',
+        projectIds: [projectId],
+        createdAt: now,
+        updatedAt: now,
+        ...(type === 'font' ? { family: titleCaseFamily(id), weight: 400, style: 'normal' } : {}),
+      }
+      registry[id] = entry
+      const registryFile = yield* assetRegistryPathEffect(projectId)
+      const registryDir = path.dirname(registryFile)
+      yield* fsTry('mkdir', registryDir, () => mkdir(registryDir, { recursive: true }))
+      yield* writeAssetRegistryEffect(registry, projectId)
+
+      return NextResponse.json({
+        id,
+        type,
+        file: entry.file,
+        label: entry.label,
+        scope: 'project',
+        projectIds: [projectId],
+      })
+    }),
+    { fallback: 'Upload failed' },
+  )
 }

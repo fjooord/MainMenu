@@ -36,3 +36,7 @@ export const fsSync = <A>(operation: string, path: string, run: () => A) =>
 
 export const badRequest = (error: string) => new RouteFailure({ status: 400, error })
 export const notFound = (error: string) => new RouteFailure({ status: 404, error })
+
+/** Reads a route's params. Next resolves them before the handler runs, so this never fails in practice. */
+export const routeParams = <P>(params: Promise<P>) =>
+  Effect.tryPromise({ try: () => params, catch: () => badRequest('Invalid route parameters') })

@@ -6,6 +6,7 @@ import {
 } from '@/lib/workspace-catalog'
 import type { AssetType } from '@/types/scene'
 import { Schema } from "effect"
+import { invariant } from '@/lib/invariant'
 
 export const PROJECT_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
@@ -25,7 +26,7 @@ export const ProjectRootDescriptor = Schema.Struct({
 })
 export type ProjectRootDescriptor = typeof ProjectRootDescriptor.Type
 
-// TODO(port:S-STRUCT) ProjectDiscoveryResult stays a TypeScript type: it uses the imported type WorkspaceCatalogResult.
+// A plain interface: it holds the catalog result, which no decoder reads.
 export interface ProjectDiscoveryResult {
   catalog: WorkspaceCatalogResult
   projects: ProjectRootDescriptor[]
@@ -56,8 +57,8 @@ export function discoverProjectRoots(): ProjectDiscoveryResult {
   const catalog = loadWorkspaceCatalog()
   const projects: ProjectRootDescriptor[] = catalog.projects.map((project) => ({
     id: project.id,
-    name: project.name,
-    description: project.description,
+    ...(project.name !== undefined ? { name: project.name } : {}),
+    ...(project.description !== undefined ? { description: project.description } : {}),
     root: project.root,
     source: 'catalog',
     layout: 'external',
@@ -85,10 +86,14 @@ export function resolveProjectRootDescriptor(projectId?: string | null): Project
   return discovered.projects.find((project) => project.id === id) ?? null
 }
 
+/** True when the id can name a scene folder. Check ids from requests and manifests with it first. */
+export function isSceneId(sceneId: string): boolean {
+  return PROJECT_ID_RE.test(sceneId)
+}
+
+// Every caller checks the id with isSceneId (or PROJECT_ID_RE) before it asks for a scene path.
 function assertSceneId(sceneId: string) {
-  if (!PROJECT_ID_RE.test(sceneId)) {
-    throw new Error(`Invalid scene id: ${sceneId}`)
-  }
+  invariant(isSceneId(sceneId), `Invalid scene id: ${sceneId}`)
 }
 
 function safeJoin(root: string, parts: string[]): string | null {

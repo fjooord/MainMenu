@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { Effect } from 'effect'
 import type { ProjectPaths } from '@/lib/project-paths'
+import { fsTry } from '@/server/errors'
 import type {
   AssetContainer,
   AssetType,
@@ -15,7 +17,7 @@ import type {
 
 const PUBLIC_FILE_REFERENCE_RE = /\/(?:assets|modules|fonts)\/[^"'()\s<>]+/g
 
-// TODO(port:S-STRUCT) ExportSceneFile stays a TypeScript type: it uses the imported type SceneJson.
+// A plain interface: the export builds it, nothing decodes it.
 export interface ExportSceneFile {
   id: string
   name?: string
@@ -28,7 +30,7 @@ export interface ExportSceneFile {
   referencedPublicFiles?: string[]
 }
 
-// TODO(port:S-STRUCT) ExportGraph stays a TypeScript type: it uses the imported type ExportGraphSummary.
+// A plain interface, like ExportSceneFile.
 export interface ExportGraph extends ExportGraphSummary {
   scenes: ExportSceneFile[]
   assetsRegistry: Record<string, AssetContainer>
@@ -77,21 +79,18 @@ function collectTextFontFamilies(value: unknown, families: Set<string>) {
   }
 }
 
-// TODO(port:A-FN): readModuleManifest: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-async function readModuleManifest(
-  entry: ModuleEntry,
-  projectPaths: ProjectPaths,
-): Promise<Manifest | null> {
-  if (entry.manifest) return entry.manifest
-  if (!entry.path) return null
-  const manifestPath = deriveManifestPath(projectPaths, entry.path)
-  if (!manifestPath) return null
-  try {
-    return JSON.parse(await readFile(manifestPath, 'utf-8')) as Manifest
-  } catch {
-    return null
-  }
-}
+// A module's manifest, or null when it has none or it cannot be read or parsed.
+const readModuleManifest = (entry: ModuleEntry, projectPaths: ProjectPaths): Effect.Effect<Manifest | null> =>
+  Effect.gen(function* () {
+    if (entry.manifest) return entry.manifest
+    if (!entry.path) return null
+    const manifestPath = deriveManifestPath(projectPaths, entry.path)
+    if (!manifestPath) return null
+    const text = yield* fsTry('read', manifestPath, () => readFile(manifestPath, 'utf-8'))
+    // The export reads only the manifest's known fields and tolerates the rest.
+    const manifest: Manifest = yield* Effect.try(() => JSON.parse(text))
+    return manifest
+  }).pipe(Effect.orElseSucceed(() => null))
 
 function addAssetRef(input: {
   id: string | undefined
@@ -172,14 +171,80 @@ function flattenObjects(objects: SceneObject[] | undefined): SceneObject[] {
   return out
 }
 
-// TODO(port:A-FN): collectExportGraph: convertible: no await or throw in try, no runner in reach, no returned Promise
-export async function collectExportGraph(input: {
+interface SceneRefSets {
+  input: { assetsRegistry: Record<string, AssetContainer>; modulesRegistry: Record<string, ModuleEntry> }
+  assetIds: Set<string>
+  moduleIds: Set<string>
+  publicFiles: Set<string>
+  requiredFontFamilies: Set<string>
+  warnings: string[]
+  perSceneAssets: Set<string>
+  perSceneModules: Set<string>
+  perScenePublicFiles: Set<string>
+  perSceneFontFamilies: Set<string>
+}
+
+// Parses one scene file and adds what it uses to the sets. The scene file is
+// the editor's own output and is walked as it is; a file that does not parse
+// or walk adds only its literal public paths, with a warning.
+function collectSceneRefs(raw: string, sceneId: string, sets: SceneRefSets): SceneJson | null {
+  const {
+    input,
+    assetIds,
+    moduleIds,
+    publicFiles,
+    requiredFontFamilies,
+    warnings,
+    perSceneAssets,
+    perSceneModules,
+    perScenePublicFiles,
+    perSceneFontFamilies,
+  } = sets
+  const ref = { id: sceneId }
+  let scene: SceneJson | null = null
+  try {
+    scene = JSON.parse(raw) as SceneJson
+    collectPublicReferences(scene, publicFiles)
+    collectPublicReferences(scene, perScenePublicFiles)
+    for (const object of scene.objects ?? []) {
+      collectTextFontFamilies(object, requiredFontFamilies)
+      collectTextFontFamilies(object, perSceneFontFamilies)
+      collectSceneObjectRefs({
+        object,
+        source: `${ref.id}.${object.id}`,
+        assetsRegistry: input.assetsRegistry,
+        modulesRegistry: input.modulesRegistry,
+        assetIds,
+        moduleIds,
+        publicFiles,
+        warnings,
+      })
+      collectSceneObjectRefs({
+        object,
+        source: `${ref.id}.${object.id}`,
+        assetsRegistry: input.assetsRegistry,
+        modulesRegistry: input.modulesRegistry,
+        assetIds: perSceneAssets,
+        moduleIds: perSceneModules,
+        publicFiles: perScenePublicFiles,
+        warnings: [],
+      })
+    }
+  } catch {
+    warnings.push(`Scene '${ref.id}' could not be parsed; falling back to literal public path collection only`)
+    collectPublicReferences(raw, publicFiles)
+  }
+  return scene
+}
+
+/** The export's reach: what the active scenes use. Each scene id must pass isSceneId first. */
+export const collectExportGraph = Effect.fn('collectExportGraph')(function* (input: {
   projectPaths: ProjectPaths
   project: ProjectManifest
   assetsRegistry: Record<string, AssetContainer>
   modulesRegistry: Record<string, ModuleEntry>
   fontsRegistry: Record<string, AssetContainer>
-}): Promise<ExportGraph> {
+}) {
   const assetIds = new Set<string>()
   const moduleIds = new Set<string>()
   const publicFiles = new Set<string>()
@@ -194,51 +259,32 @@ export async function collectExportGraph(input: {
 
   for (const ref of refs) {
     const absPath = input.projectPaths.sceneFile(ref.id)
-    const raw = await readFile(absPath, 'utf-8')
-    let scene: SceneJson | null = null
+    const raw = yield* fsTry('read', absPath, () => readFile(absPath, 'utf-8'))
+    let scene: SceneJson | null
 
     const perSceneAssets = new Set<string>()
     const perSceneModules = new Set<string>()
     const perScenePublicFiles = new Set<string>()
     const perSceneFontFamilies = new Set<string>()
 
-    try {
-      scene = JSON.parse(raw) as SceneJson
-      collectPublicReferences(scene, publicFiles)
-      collectPublicReferences(scene, perScenePublicFiles)
-      for (const object of scene.objects ?? []) {
-        collectTextFontFamilies(object, requiredFontFamilies)
-        collectTextFontFamilies(object, perSceneFontFamilies)
-        collectSceneObjectRefs({
-          object,
-          source: `${ref.id}.${object.id}`,
-          assetsRegistry: input.assetsRegistry,
-          modulesRegistry: input.modulesRegistry,
-          assetIds,
-          moduleIds,
-          publicFiles,
-          warnings,
-        })
-        collectSceneObjectRefs({
-          object,
-          source: `${ref.id}.${object.id}`,
-          assetsRegistry: input.assetsRegistry,
-          modulesRegistry: input.modulesRegistry,
-          assetIds: perSceneAssets,
-          moduleIds: perSceneModules,
-          publicFiles: perScenePublicFiles,
-          warnings: [],
-        })
-      }
-    } catch {
-      warnings.push(`Scene '${ref.id}' could not be parsed; falling back to literal public path collection only`)
-      collectPublicReferences(raw, publicFiles)
-    }
+    scene = collectSceneRefs(raw, ref.id, {
+      input,
+      assetIds,
+      moduleIds,
+      publicFiles,
+      requiredFontFamilies,
+      warnings,
+      perSceneAssets,
+      perSceneModules,
+      perScenePublicFiles,
+      perSceneFontFamilies,
+    })
 
     sceneModuleMap.set(ref.id, perSceneModules)
+    const name = ref.name ?? scene?.name
     scenes.push({
       id: ref.id,
-      name: ref.name ?? scene?.name,
+      ...(name !== undefined ? { name } : {}),
       absPath,
       raw,
       scene,
@@ -257,7 +303,7 @@ export async function collectExportGraph(input: {
     const entry = input.modulesRegistry[nextId]
     if (!entry) continue
     collectPublicReferences(entry, publicFiles)
-    const manifest = await readModuleManifest(entry, input.projectPaths)
+    const manifest = yield* readModuleManifest(entry, input.projectPaths)
     if (!manifest) {
       warnings.push(`Module '${nextId}' has no readable manifest`)
       continue
@@ -301,7 +347,7 @@ export async function collectExportGraph(input: {
       visited.add(modId)
       const entry = input.modulesRegistry[modId]
       if (!entry) continue
-      const manifest = await readModuleManifest(entry, input.projectPaths)
+      const manifest = yield* readModuleManifest(entry, input.projectPaths)
       if (!manifest) continue
       for (const depId of manifest.dependencies?.modules ?? []) {
         if (input.modulesRegistry[depId] && !expanded.has(depId)) {
@@ -331,7 +377,7 @@ export async function collectExportGraph(input: {
       if (!object.asset) continue
       const moduleEntry = input.modulesRegistry[object.asset]
       if (!moduleEntry) continue
-      const manifest = await readModuleManifest(moduleEntry, input.projectPaths)
+      const manifest = yield* readModuleManifest(moduleEntry, input.projectPaths)
       if (!manifest) continue
       for (const [property, schema] of Object.entries(manifest.properties ?? {})) {
         if (schema.type !== 'string' || !schema.assetType) continue
@@ -380,7 +426,7 @@ export async function collectExportGraph(input: {
     .filter((file) => file.startsWith('/assets/') || file.startsWith('/modules/') || file.startsWith('/fonts/'))
     .sort()
 
-  return {
+  const graph: ExportGraph = {
     projectId: input.project.id,
     activeSceneIds: scenes.map((scene) => scene.id),
     assetIds: Object.keys(assetsRegistry),
@@ -396,7 +442,8 @@ export async function collectExportGraph(input: {
     excludedModuleIds: Object.keys(input.modulesRegistry).filter((id) => !moduleIds.has(id)).sort(),
     excludedFontIds: Object.keys(input.fontsRegistry).filter((id) => !fontIds.includes(id)).sort(),
   }
-}
+  return graph
+})
 
 export function moduleDirectoryForEntry(entry: ModuleEntry): string | null {
   if (!entry.path?.startsWith('/')) return null

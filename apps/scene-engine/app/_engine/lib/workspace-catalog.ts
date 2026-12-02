@@ -1,9 +1,10 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
+import { ServerConfig } from '@/server/config'
+import { runServerSync } from '@/server/runtime'
 
-export const WORKSPACE_CATALOG_ENV = 'SCENE_ENGINE_WORKSPACE_CATALOG'
-export const DEFAULT_WORKSPACE_CATALOG = 'workspace.catalog.json'
+export { DEFAULT_WORKSPACE_CATALOG, WORKSPACE_CATALOG_ENV } from '@/server/config'
 
 const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
@@ -15,13 +16,6 @@ export const WorkspaceCatalogProject = Schema.Struct({
   description: Schema.mutableKey(Schema.optionalKey(Schema.String))
 })
 export type WorkspaceCatalogProject = typeof WorkspaceCatalogProject.Type
-
-const WorkspaceCatalogFile = Schema.Struct({
-  version: Schema.mutableKey(Schema.optionalKey(Schema.Number)),
-  activeProjectId: Schema.mutableKey(Schema.optionalKey(Schema.String)),
-  projects: Schema.mutableKey(Schema.optionalKey(Schema.mutable(Schema.Array(WorkspaceCatalogProject))))
-})
-type WorkspaceCatalogFile = typeof WorkspaceCatalogFile.Type
 
 export const WorkspaceCatalogProjectRecord = Schema.Struct({
   ...WorkspaceCatalogProject.fields,
@@ -53,12 +47,13 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
-export function workspaceCatalogPath() {
-  const configured = process.env[WORKSPACE_CATALOG_ENV]
-  if (configured?.trim()) {
-    return path.resolve(process.cwd(), configured.trim())
-  }
-  return path.join(process.cwd(), DEFAULT_WORKSPACE_CATALOG)
+/** The catalog file: SCENE_ENGINE_WORKSPACE_CATALOG, or workspace.catalog.json in the working directory. */
+export function workspaceCatalogPath(): string {
+  return runServerSync(
+    Effect.gen(function* () {
+      return (yield* ServerConfig).catalogPath
+    }),
+  )
 }
 
 function diagnostic(input: WorkspaceCatalogDiagnostic): WorkspaceCatalogDiagnostic {
@@ -77,9 +72,10 @@ export function loadWorkspaceCatalog(catalogPath = workspaceCatalogPath()): Work
 
   if (!out.exists) return out
 
-  let parsed: WorkspaceCatalogFile
+  // The catalog is checked field by field below, so each problem gets its own diagnostic.
+  let parsed: unknown
   try {
-    parsed = JSON.parse(readFileSync(catalogPath, 'utf-8')) as WorkspaceCatalogFile
+    parsed = JSON.parse(readFileSync(catalogPath, 'utf-8'))
   } catch (err) {
     out.diagnostics.push(diagnostic({
       level: 'error',
@@ -136,7 +132,7 @@ export function loadWorkspaceCatalog(catalogPath = workspaceCatalogPath()): Work
         level: 'error',
         code: 'project_invalid_id',
         message: `Catalog project at index ${index} has an invalid id.`,
-        projectId: id || undefined,
+        ...(id ? { projectId: id } : {}),
       }))
       continue
     }
@@ -185,9 +181,9 @@ export function loadWorkspaceCatalog(catalogPath = workspaceCatalogPath()): Work
 
     out.projects.push({
       id,
-      name: typeof project.name === 'string' && project.name.trim() ? project.name.trim() : undefined,
-      description: typeof project.description === 'string' ? project.description : undefined,
-      enabled: typeof project.enabled === 'boolean' ? project.enabled : undefined,
+      ...(typeof project.name === 'string' && project.name.trim() ? { name: project.name.trim() } : {}),
+      ...(typeof project.description === 'string' ? { description: project.description } : {}),
+      ...(typeof project.enabled === 'boolean' ? { enabled: project.enabled } : {}),
       root,
       catalogPath,
     })

@@ -1,11 +1,13 @@
 export function patchFromDottedKey(dottedKey: string, value: unknown): Record<string, unknown> {
   const keys = dottedKey.split('.')
+  const last = keys.pop() ?? ''
   const root: Record<string, unknown> = {}
   let cursor: Record<string, unknown> = root
-  for (let i = 0; i < keys.length - 1; i++) {
-    cursor[keys[i]] = {}
-    cursor = cursor[keys[i]] as Record<string, unknown>
+  for (const key of keys) {
+    const next: Record<string, unknown> = {}
+    cursor[key] = next
+    cursor = next
   }
-  cursor[keys[keys.length - 1]] = value
+  cursor[last] = value
   return root
 }

@@ -1,59 +1,43 @@
-import { readFile, writeFile, mkdir } from 'fs/promises'
+import { writeFile, mkdir, readFile } from 'fs/promises'
 import { existsSync } from 'fs'
+import { Effect } from 'effect'
 import { NextResponse } from 'next/server'
-import { resolveProjectPaths } from '@/lib/project-paths'
+import { isSceneId, resolveProjectPaths } from '@/lib/project-paths'
+import { badRequest, fsTry, notFound, routeParams } from '@/server/errors'
+import { readJsonObject } from '@/server/json'
+import { runRoute } from '@/server/runtime'
 
-const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+type Context = { params: Promise<{ id: string }> }
 
-// TODO(port:A-FN): GET: it returns `NextResponse.json({ error: 'Invalid scene id'...`, which may be a Promise
-export async function GET(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  const { id } = await params
-  if (!ID_RE.test(id)) {
-    return NextResponse.json({ error: 'Invalid scene id' }, { status: 400 })
-  }
-  const paths = resolveProjectPaths(new URL(req.url).searchParams.get('project'))
-  if (!paths) {
-    return NextResponse.json({ error: 'Project not found' }, { status: 404 })
-  }
-  const file = paths.sceneFile(id)
-  if (!existsSync(file)) {
-    return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  }
-  const text = await readFile(file, 'utf-8')
-  return new NextResponse(text, {
-    headers: { 'Content-Type': 'application/json' },
-  })
+export function GET(req: Request, { params }: Context) {
+  return runRoute(
+    Effect.gen(function* () {
+      const { id } = yield* routeParams(params)
+      if (!isSceneId(id)) return yield* badRequest('Invalid scene id')
+      const paths = resolveProjectPaths(new URL(req.url).searchParams.get('project'))
+      if (!paths) return yield* notFound('Project not found')
+      const file = paths.sceneFile(id)
+      if (!existsSync(file)) return yield* notFound('Not found')
+      const text = yield* fsTry('read', file, () => readFile(file, 'utf-8'))
+      return new NextResponse(text, { headers: { 'Content-Type': 'application/json' } })
+    }),
+  )
 }
 
-// TODO(port:A-FN): PUT: it returns `NextResponse.json({ error: 'Invalid scene id'...`, which may be a Promise
-export async function PUT(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  const { id } = await params
-  if (!ID_RE.test(id)) {
-    return NextResponse.json({ error: 'Invalid scene id' }, { status: 400 })
-  }
-  let body: unknown
-  try {
-    body = await req.json()
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
-  }
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return NextResponse.json({ error: 'Body must be a JSON object' }, { status: 400 })
-  }
-  const paths = resolveProjectPaths(new URL(req.url).searchParams.get('project'))
-  if (!paths) {
-    return NextResponse.json({ error: 'Project not found' }, { status: 404 })
-  }
-  const dir = paths.sceneDir(id)
-  if (!existsSync(dir)) {
-    await mkdir(dir, { recursive: true })
-  }
-  await writeFile(paths.sceneFile(id), JSON.stringify(body, null, 2) + '\n', 'utf-8')
-  return new NextResponse(null, { status: 204 })
+export function PUT(req: Request, { params }: Context) {
+  return runRoute(
+    Effect.gen(function* () {
+      const { id } = yield* routeParams(params)
+      if (!isSceneId(id)) return yield* badRequest('Invalid scene id')
+      // The editor owns the scene's shape; the route stores any JSON object it sends.
+      const body = yield* readJsonObject(req)
+      const paths = resolveProjectPaths(new URL(req.url).searchParams.get('project'))
+      if (!paths) return yield* notFound('Project not found')
+      const dir = paths.sceneDir(id)
+      if (!existsSync(dir)) yield* fsTry('mkdir', dir, () => mkdir(dir, { recursive: true }))
+      const file = paths.sceneFile(id)
+      yield* fsTry('write', file, () => writeFile(file, JSON.stringify(body, null, 2) + '\n', 'utf-8'))
+      return new NextResponse(null, { status: 204 })
+    }),
+  )
 }

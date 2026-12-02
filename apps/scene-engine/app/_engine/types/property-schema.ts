@@ -85,7 +85,7 @@ export type AnchorPropertyDef = typeof AnchorPropertyDef.Type
 export const PropertyDef = Schema.Union([NumberPropertyDef, StringPropertyDef, BooleanPropertyDef, ColorPropertyDef, SelectPropertyDef, BlendPropertyDef, FitPropertyDef, ClipPropertyDef, AnchorPropertyDef])
 export type PropertyDef = typeof PropertyDef.Type
 
-// TODO(port:S-STRUCT) Section stays a TypeScript type: it refers to itself, and a recursive Schema needs Schema.suspend.
+// A plain interface: component modules export it as code, and the editor reads it in the browser.
 export interface Section {
   id: string
   label: string
@@ -96,7 +96,7 @@ export interface Section {
   sections?: Section[]
 }
 
-// TODO(port:S-STRUCT) PropertySchema stays a TypeScript type: it uses Section, which stays a TypeScript type.
+// A plain interface, like Section.
 export interface PropertySchema {
   sections: Section[]
 }

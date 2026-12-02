@@ -3,7 +3,8 @@ import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { NextResponse } from 'next/server'
 import { resolveProjectPaths, safeResolveChild, type ProjectPaths } from '@/lib/project-paths'
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
+import { fsTry, notFound } from '@/server/errors'
 
 const ProjectFileKind = Schema.Literals(["assets", "modules", "fonts"])
 type ProjectFileKind = typeof ProjectFileKind.Type
@@ -66,26 +67,20 @@ function rootForKind(paths: ProjectPaths, kind: ProjectFileKind) {
   return paths.fontsRoot
 }
 
-// TODO(port:A-FN): projectFileResponse: it returns `NextResponse.json({ error: 'Project not found...`, which may be a Promise
-export async function projectFileResponse(
+/** Serves one file of a project's assets, modules or fonts. Fails with a 404 RouteFailure. */
+export const projectFileResponse = Effect.fn('projectFileResponse')(function* (
   projectId: string,
   kind: ProjectFileKind,
   childPath: string[],
 ) {
   const paths = resolveProjectPaths(projectId)
-  if (!paths) {
-    return NextResponse.json({ error: 'Project not found' }, { status: 404 })
-  }
+  if (!paths) return yield* notFound('Project not found')
 
   const absPath = safeResolveChild(rootForKind(paths, kind), childPath)
-  if (!absPath || !existsSync(absPath)) {
-    return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  }
+  if (!absPath || !existsSync(absPath)) return yield* notFound('Not found')
 
-  const info = await stat(absPath)
-  if (!info.isFile()) {
-    return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  }
+  const info = yield* fsTry('stat', absPath, () => stat(absPath))
+  if (!info.isFile()) return yield* notFound('Not found')
 
   const headers = {
     'Content-Type': contentType(absPath),
@@ -93,9 +88,10 @@ export async function projectFileResponse(
   }
 
   if (isTextFile(absPath)) {
-    const text = rewriteProjectLogicalReferences(await readFile(absPath, 'utf-8'), projectId)
-    return new NextResponse(text, { headers })
+    const text = yield* fsTry('read', absPath, () => readFile(absPath, 'utf-8'))
+    return new NextResponse(rewriteProjectLogicalReferences(text, projectId), { headers })
   }
 
-  return new NextResponse(new Uint8Array(await readFile(absPath)), { headers })
-}
+  const bytes = yield* fsTry('read', absPath, () => readFile(absPath))
+  return new NextResponse(new Uint8Array(bytes), { headers })
+})

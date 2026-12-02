@@ -1,64 +1,36 @@
+import { Effect } from 'effect'
 import { NextResponse } from 'next/server'
-import { readAssetRegistry, writeAssetRegistry } from '@/lib/asset-library'
+import { readAssetRegistryEffect, writeAssetRegistryEffect } from '@/lib/asset-library'
 import { defaultProjectId } from '@/lib/scenes'
-import type { AssetContainer } from '@/types/scene'
+import { badRequest, notFound, routeParams } from '@/server/errors'
+import { readJsonObject } from '@/server/json'
+import { runRoute } from '@/server/runtime'
 
-// TODO(port:A-FN): PATCH: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-export async function PATCH(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  try {
-    const { id } = await params
+export function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  return runRoute(
+    Effect.gen(function* () {
+      const { id } = yield* routeParams(params)
+      const body = yield* readJsonObject(req)
+      const url = new URL(req.url)
+      const projectRaw = url.searchParams.get('project') ?? body.projectId
+      const projectId = typeof projectRaw === 'string' && projectRaw.trim() ? projectRaw.trim() : defaultProjectId()
+      if (!projectId) return yield* badRequest('Missing projectId')
+      const file = body.file
+      if (typeof file !== 'string' || file === '') {
+        return yield* badRequest('Body must include a string `file` field')
+      }
 
-    let body: unknown
-    try {
-      body = await req.json()
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
-    }
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json({ error: 'Body must be a JSON object' }, { status: 400 })
-    }
-    const url = new URL(req.url)
-    const bodyRecord = body as Record<string, unknown>
-    const projectRaw = url.searchParams.get('project') ?? bodyRecord.projectId
-    const projectId = typeof projectRaw === 'string' && projectRaw.trim()
-      ? projectRaw.trim()
-      : defaultProjectId()
-    if (!projectId) {
-      return NextResponse.json({ error: 'Missing projectId' }, { status: 400 })
-    }
-    const file = (body as Record<string, unknown>).file
-    if (typeof file !== 'string' || file === '') {
-      return NextResponse.json(
-        { error: 'Body must include a string `file` field' },
-        { status: 400 },
-      )
-    }
+      const registry = yield* readAssetRegistryEffect(projectId)
+      const entry = registry[id]
+      if (!entry) return yield* notFound(`Unknown container id: ${id}`)
 
-    const registry = readAssetRegistry(projectId)
-    const entry = registry[id]
-    if (!entry) {
-      return NextResponse.json({ error: `Unknown container id: ${id}` }, { status: 404 })
-    }
+      const expectedPrefix = entry.type === 'font' ? '/fonts/' : `/assets/${entry.type}/`
+      if (!file.startsWith(expectedPrefix)) return yield* badRequest(`File path must be under ${expectedPrefix}`)
 
-    const expectedPrefix = entry.type === 'font' ? '/fonts/' : `/assets/${entry.type}/`
-    if (!file.startsWith(expectedPrefix)) {
-      return NextResponse.json(
-        { error: `File path must be under ${expectedPrefix}` },
-        { status: 400 },
-      )
-    }
-
-    registry[id] = { ...entry, file }
-    writeAssetRegistry(registry, projectId)
-
-    return NextResponse.json({ id, type: entry.type, file })
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Registry update failed' },
-      { status: 500 },
-    )
-  }
+      registry[id] = { ...entry, file }
+      yield* writeAssetRegistryEffect(registry, projectId)
+      return NextResponse.json({ id, type: entry.type, file })
+    }),
+    { fallback: 'Registry update failed' },
+  )
 }

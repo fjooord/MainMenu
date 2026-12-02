@@ -1,15 +1,14 @@
+import { Effect } from 'effect'
 import { NextResponse } from 'next/server'
-import { discoverProjectFontAssets } from '@/lib/font-discovery'
+import { discoverProjectFontAssetsEffect } from '@/lib/font-discovery'
+import { runRoute } from '@/server/runtime'
 
-// TODO(port:A-FN): GET: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-export async function GET(req: Request) {
-  try {
-    const projectId = new URL(req.url).searchParams.get('project')
-    return NextResponse.json(await discoverProjectFontAssets(projectId, { urlMode: 'logical' }))
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Font discovery failed' },
-      { status: 500 },
-    )
-  }
+export function GET(req: Request) {
+  return runRoute(
+    Effect.gen(function* () {
+      const projectId = new URL(req.url).searchParams.get('project')
+      return NextResponse.json(yield* discoverProjectFontAssetsEffect(projectId, { urlMode: 'logical' }))
+    }),
+    { fallback: 'Font discovery failed' },
+  )
 }
