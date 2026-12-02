@@ -9,14 +9,14 @@ import { GetComponentWorkbenchPage } from '../../../queries/GetComponentWorkbenc
 import { SceneApi } from '../../../shared/api'
 import { ProjectMenuCommands } from '../_components/ProjectMenuCommands'
 
-const stage = <M>(h: Html.H<M>, eyebrow: string, title: string, text: string) =>
+const Stage = <M>(h: Html.H<M>, eyebrow: string, title: string, text: string) =>
   h.div.key(eyebrow).class('border-y border-[#242424] py-4').children(
     h.p.class('m-0 font-mono text-[11px] uppercase tracking-wide text-gray-500').children(eyebrow),
     h.p.class('mt-2 text-sm font-medium text-gray-100').children(title),
     h.p.class('mt-1 text-sm leading-6 text-gray-500').children(text),
   )
 
-const view = <M>(h: Html.H<M>, projectId: string, { project, components }: ComponentWorkbenchPageData) =>
+const ComponentWorkbenchView = <M>(h: Html.H<M>, projectId: string, { project, components }: ComponentWorkbenchPageData) =>
   h.main.class('min-h-[100dvh] bg-[#111] px-6 py-7 text-gray-300').children(
     ProjectMenuCommands(h, { key: 'menu', props: { projectId } }),
     h.div.class('mx-auto max-w-6xl').children(
@@ -35,9 +35,9 @@ const view = <M>(h: Html.H<M>, projectId: string, { project, components }: Compo
           .children('Scene Editor'),
       ),
       h.div.class('mb-7 grid gap-4 lg:grid-cols-[1fr_1fr_1fr]').children(
-        stage(h, 'Input', 'Project Assets', 'Images, glyphs, type, audio, and published SVG/CSS assets.'),
-        stage(h, 'Workbench', 'Reusable Component', 'Layout, states, variants, properties, and interaction bindings.'),
-        stage(h, 'Output', 'Scene-Ready Unit', 'Menu items, panels, selectors, lockups, and grouped controls.'),
+        Stage(h, 'Input', 'Project Assets', 'Images, glyphs, type, audio, and published SVG/CSS assets.'),
+        Stage(h, 'Workbench', 'Reusable Component', 'Layout, states, variants, properties, and interaction bindings.'),
+        Stage(h, 'Output', 'Scene-Ready Unit', 'Menu items, panels, selectors, lockups, and grouped controls.'),
       ),
       h.section.children(
         h.h2.class('mb-3 text-sm font-semibold uppercase tracking-wide text-gray-400').children('Component Modules'),
@@ -72,7 +72,7 @@ export const ComponentWorkbenchPageNoDeps = Html.component({
     AsyncResult.match(h.queries.page, {
       onInitial: () => View.text(''),
       onFailure: () => NotFound(h),
-      onSuccess: ({ value }) => view(h, h.props.projectId, value),
+      onSuccess: ({ value }) => ComponentWorkbenchView(h, h.props.projectId, value),
     }),
 })
 

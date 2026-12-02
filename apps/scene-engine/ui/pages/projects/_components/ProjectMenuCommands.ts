@@ -35,7 +35,7 @@ const reportFailure = Effect.match({
 const fileNameOf = (header: string | null, projectId: string) => header?.match(/filename="?([^"]+)"?/i)?.[1] ?? `${projectId}.zip`
 
 /** POST /api/export: the project zip, handed to the browser as a download. */
-export const ExportProject = Command.make('scene-engine/ExportProject', { args: { projectId: Schema.String } }, ({ projectId }) =>
+export const ExportProject = Command.make('ExportProject', { args: { projectId: Schema.String } }, ({ projectId }) =>
   Effect.gen(function* () {
     const res = yield* attempt((signal) => fetch(`/api/export?project=${encodeURIComponent(projectId)}`, { method: 'POST', signal }), 'Export failed')
     if (!res.ok) {
@@ -51,7 +51,7 @@ const DeployAnswer = Schema.Struct({ error: Schema.optionalKey(Schema.String) })
 const decodeDeployAnswer = Schema.decodeUnknownOption(Schema.fromJsonString(DeployAnswer))
 
 /** POST /api/projects/:projectId/deploy after the user confirms. */
-export const DeployProject = Command.make('scene-engine/DeployProject', { args: { projectId: Schema.String } }, ({ projectId }) =>
+export const DeployProject = Command.make('DeployProject', { args: { projectId: Schema.String } }, ({ projectId }) =>
   Effect.gen(function* () {
     const confirmed = yield* Effect.sync(() => window.confirm('Commit and push the saved project workspace for deployment?'))
     if (!confirmed) return
@@ -73,7 +73,7 @@ export const DeployProject = Command.make('scene-engine/DeployProject', { args: 
 )
 
 /** The old code showed a failed export or deploy in an alert. */
-export const AlertFailure = Command.make('scene-engine/AlertFailure', { args: { message: Schema.String } }, ({ message }) =>
+export const AlertFailure = Command.make('AlertFailure', { args: { message: Schema.String } }, ({ message }) =>
   Effect.sync(() => window.alert(message)).pipe(Effect.as(Component.noop)),
 )
 

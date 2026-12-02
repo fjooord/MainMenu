@@ -9,7 +9,7 @@ import { Html, HtmlHead } from '@effect/ui/html'
 import { Layer, Schema } from 'effect'
 import { AsyncResult } from 'effect/reactivity'
 import type { ProjectManifest } from '@/types/scene'
-import { pageFor } from './pages/pages'
+import { PageFor } from './pages/pages'
 import { GetProject } from './queries/GetProject'
 import { AppRoute, isFullscreen, projectIdOf } from './routes'
 import { SceneApi } from './shared/api'
@@ -60,9 +60,9 @@ const buildCrumbs = (pathname: string, projectId: string | null) => {
 const isActive = (pathname: string, item: NavItem) =>
   item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`)
 
-const NavLink = <M>(h: Html.H<M>, item: NavItem, pathname: string) =>
+const NavLink = <M>(h: Html.H<M>, { key, item, pathname }: { readonly key: string; readonly item: NavItem; readonly pathname: string }) =>
   h.a
-    .key(item.href)
+    .key(key)
     .class(isActive(pathname, item) ? 'unity-nav-link active' : 'unity-nav-link')
     .attr('href', item.href)
     .children(item.label)
@@ -108,7 +108,7 @@ export const AppNoDeps = AppDef.make({
   },
   subscriptions: ({ model }) => [Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route }))],
   view: (h, { route }) => {
-    const page = pageFor(h, route)
+    const page = PageFor(h, route)
     if (isFullscreen(route)) return page
     const pathname = AppRoute.printPath(route)
     const projectId = pathProjectId(route)
@@ -134,7 +134,7 @@ export const AppNoDeps = AppDef.make({
         h.nav.class('unity-nav').children(
           h.div.key('workspace').class('unity-nav-group').children(
             h.p.class('unity-nav-heading').children('Workspace'),
-            NavLink(h, { href: '/', label: 'Projects', exact: true }, pathname),
+            NavLink(h, { key: '/', item: { href: '/', label: 'Projects', exact: true }, pathname }),
           ),
           projectId
             ? h.div.key('project').class('unity-nav-group').children(
@@ -145,7 +145,7 @@ export const AppNoDeps = AppDef.make({
                   ),
                   h.p.class('unity-current-project').children(project?.name ?? titleCaseSegment(projectId)),
                 ),
-                projectItems.map((item) => NavLink(h, item, pathname)),
+                projectItems.map((item) => NavLink(h, { key: item.href, item, pathname })),
               )
             : null,
         ),

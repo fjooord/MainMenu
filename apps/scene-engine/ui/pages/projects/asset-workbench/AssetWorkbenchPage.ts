@@ -10,7 +10,7 @@ import { SceneApi } from '../../../shared/api'
 import { ProjectMenuCommands } from '../_components/ProjectMenuCommands'
 import { AssetCreationDropzone } from './_components/AssetCreationDropzone'
 
-const view = <M>(h: Html.H<M>, projectId: string, { project, assets }: AssetWorkbenchPageData) => {
+const AssetWorkbenchView = <M>(h: Html.H<M>, projectId: string, { project, assets }: AssetWorkbenchPageData) => {
   const projectBase = `/projects/${encodeURIComponent(projectId)}`
   return h.main.class('min-h-[100dvh] bg-[#111] px-6 py-7 text-gray-300').children(
     ProjectMenuCommands(h, { key: 'menu', props: { projectId } }),
@@ -74,7 +74,7 @@ export const AssetWorkbenchPageNoDeps = Html.component({
     AsyncResult.match(h.queries.page, {
       onInitial: () => View.text(''),
       onFailure: () => NotFound(h),
-      onSuccess: ({ value }) => view(h, h.props.projectId, value),
+      onSuccess: ({ value }) => AssetWorkbenchView(h, h.props.projectId, value),
     }),
 })
 

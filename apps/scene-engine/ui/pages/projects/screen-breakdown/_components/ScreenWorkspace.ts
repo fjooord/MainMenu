@@ -129,7 +129,7 @@ export class FinalizeNode extends Command.Service<FinalizeNode>()('scene-engine/
 }
 
 /** The old page asked before it deleted a split. */
-export const ConfirmDeleteSplit = Command.make('scene-engine/ConfirmDeleteSplit', { args: { nodeId: Schema.String } }, ({ nodeId }) =>
+export const ConfirmDeleteSplit = Command.make('ConfirmDeleteSplit', { args: { nodeId: Schema.String } }, ({ nodeId }) =>
   Effect.sync(() =>
     window.confirm('Delete this split and every descendant below its target/residual pair?')
       ? ScreenWorkspaceMessage.ConfirmedDeleteSplit({ nodeId })
@@ -158,7 +158,7 @@ export class DeleteSplit extends Command.Service<DeleteSplit>()('scene-engine/De
 }
 
 /** POST split/generate: runs the split's two image edits. */
-export class GenerateSplitImages extends Command.Service<GenerateSplitImages>()('scene-engine/GenerateSplitImages', {
+class GenerateSplitImages extends Command.Service<GenerateSplitImages>()('scene-engine/GenerateSplitImages', {
   args: { ...Screen, nodeId: Schema.String },
   success: ScreenWorkspaceMessage,
   invalidates: () => [ExtractionTag],
@@ -250,7 +250,7 @@ const ImageViewerModal = (h: Html.H<Msg>, image: ViewerImage) =>
     ),
   )
 
-const view = (h: Html.H<Msg>, model: typeof ScreenWorkspaceModel.Type, data: ScreenWorkspaceData) => {
+const WorkspaceView = (h: Html.H<Msg>, model: typeof ScreenWorkspaceModel.Type, data: ScreenWorkspaceData) => {
   const { draft, pending, instruction } = model
   const projectId = data.project.id
   const screenId = data.screen.id
@@ -542,7 +542,7 @@ export const ScreenWorkspaceNoDeps = Html.component({
     AsyncResult.match(h.queries.workspace, {
       onInitial: () => View.text(''),
       onFailure: () => View.text(''),
-      onSuccess: ({ value }) => view(h, model, value),
+      onSuccess: ({ value }) => WorkspaceView(h, model, value),
     }),
 })
 

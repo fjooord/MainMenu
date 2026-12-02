@@ -10,7 +10,7 @@ import { SceneApi } from '../../../../shared/api'
 import { ProjectMenuCommands } from '../../_components/ProjectMenuCommands'
 import { ScreenWorkspace } from '../_components/ScreenWorkspace'
 
-const view = <M>(h: Html.H<M>, projectId: string, screenId: string, workspace: ScreenWorkspaceData) =>
+const ScreenWorkspaceView = <M>(h: Html.H<M>, projectId: string, screenId: string, workspace: ScreenWorkspaceData) =>
   h.main.class('app-shell').children(
     ProjectMenuCommands(h, { key: 'menu', props: { projectId } }),
     h.header.class('topbar').children(
@@ -42,7 +42,7 @@ export const ScreenWorkspacePageNoDeps = Html.component({
     AsyncResult.match(h.queries.workspace, {
       onInitial: () => View.text(''),
       onFailure: () => NotFound(h),
-      onSuccess: ({ value }) => view(h, h.props.projectId, h.props.screenId, value),
+      onSuccess: ({ value }) => ScreenWorkspaceView(h, h.props.projectId, h.props.screenId, value),
     }),
 })
 

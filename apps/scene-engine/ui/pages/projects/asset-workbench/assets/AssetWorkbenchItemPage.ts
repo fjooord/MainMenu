@@ -10,7 +10,7 @@ import { SceneApi } from '../../../../shared/api'
 import { ProjectMenuCommands } from '../../_components/ProjectMenuCommands'
 import { ComponentCodeEditor } from '../_components/ComponentCodeEditor'
 
-const view = <M>(h: Html.H<M>, projectId: string, assetId: string, record: AssetCreationRecord) => {
+const AssetWorkbenchItemView = <M>(h: Html.H<M>, projectId: string, assetId: string, record: AssetCreationRecord) => {
   const base = `/api/projects/${projectId}/helpers/asset-creation/assets/${assetId}`
   const sourceUrl = `${base}/source?v=${encodeURIComponent(record.updatedAt)}`
   const renderUrl = record.renderImage ? `${base}/render?v=${encodeURIComponent(record.updatedAt)}` : null
@@ -51,7 +51,7 @@ export const AssetWorkbenchItemPageNoDeps = Html.component({
     AsyncResult.match(h.queries.record, {
       onInitial: () => View.text(''),
       onFailure: () => NotFound(h),
-      onSuccess: ({ value }) => view(h, h.props.projectId, h.props.assetId, value),
+      onSuccess: ({ value }) => AssetWorkbenchItemView(h, h.props.projectId, h.props.assetId, value),
     }),
 })
 

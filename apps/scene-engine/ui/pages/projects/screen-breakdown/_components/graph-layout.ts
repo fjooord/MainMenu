@@ -5,19 +5,19 @@
  */
 import type { ExtractionNode, ExtractionSplit } from '@/features/asset-extraction/types'
 
-export const GRAPH_NODE_WIDTH = 272
-export const GRAPH_NODE_HEIGHT = 226
+const GRAPH_NODE_WIDTH = 272
+const GRAPH_NODE_HEIGHT = 226
 const GRAPH_COLUMN_GAP = 172
 const GRAPH_ROW_GAP = 64
 const GRAPH_PADDING = 36
 
-export interface GraphLayoutNode {
+interface GraphLayoutNode {
   readonly node: ExtractionNode
   readonly x: number
   readonly y: number
 }
 
-export interface GraphLayoutEdge {
+interface GraphLayoutEdge {
   readonly id: string
   readonly kind: 'target' | 'residual'
   readonly path: string

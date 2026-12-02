@@ -13,7 +13,7 @@ import { CreateScreenForm } from './_components/CreateScreenForm'
 const screenThumbnailUrl = (projectId: string, screenId: string, version: string) =>
   `/api/projects/${projectId}/helpers/asset-extraction/screens/${screenId}/nodes/root/image?v=${encodeURIComponent(version)}`
 
-const view = <M>(h: Html.H<M>, projectId: string, { project, screens }: ScreenBreakdownPageData) => {
+const ScreenBreakdownView = <M>(h: Html.H<M>, projectId: string, { project, screens }: ScreenBreakdownPageData) => {
   const projectBase = `/projects/${encodeURIComponent(projectId)}`
   return h.main.class('app-shell').children(
     ProjectMenuCommands(h, { key: 'menu', props: { projectId } }),
@@ -93,7 +93,7 @@ export const ScreenBreakdownPageNoDeps = Html.component({
     AsyncResult.match(h.queries.page, {
       onInitial: () => View.text(''),
       onFailure: () => NotFound(h),
-      onSuccess: ({ value }) => view(h, h.props.projectId, value),
+      onSuccess: ({ value }) => ScreenBreakdownView(h, h.props.projectId, value),
     }),
 })
 

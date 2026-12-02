@@ -63,8 +63,5 @@ export class SceneApi extends Context.Service<
   })
 }
 
-/** An empty answer, such as a 204. */
-export const NoContent = Schema.Unknown
-
 /** A path under /api for one project. */
 export const projectApi = (projectId: string, rest = '') => `/api/projects/${encodeURIComponent(projectId)}${rest}`

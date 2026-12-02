@@ -10,7 +10,7 @@ import { SceneApi } from '../../../../shared/api'
 import { ProjectMenuCommands } from '../../_components/ProjectMenuCommands'
 import { ProjectAssetUploadForm } from './ProjectAssetUploadForm'
 
-const view = <M>(h: Html.H<M>, projectId: string, project: ProjectManifest) =>
+const ProjectAssetUploadView = <M>(h: Html.H<M>, projectId: string, project: ProjectManifest) =>
   h.main.class('min-h-[100dvh] bg-[#111] px-6 py-7 text-gray-300').children(
     ProjectMenuCommands(h, { key: 'menu', props: { projectId } }),
     h.div.class('mx-auto max-w-3xl').children(
@@ -41,7 +41,7 @@ export const ProjectAssetUploadPageNoDeps = Html.component({
     AsyncResult.match(h.queries.project, {
       onInitial: () => View.text(''),
       onFailure: () => NotFound(h),
-      onSuccess: ({ value }) => view(h, h.props.projectId, value),
+      onSuccess: ({ value }) => ProjectAssetUploadView(h, h.props.projectId, value),
     }),
 })
 

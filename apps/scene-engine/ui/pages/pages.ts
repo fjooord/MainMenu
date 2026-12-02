@@ -12,15 +12,15 @@ import * as Lazy from './lazy'
 import { ServerRedirect } from './redirect/ServerRedirect'
 
 /** What a lazy page shows while its chunk loads (nothing, as the server-rendered pages did), or when it fails. */
-const fallback =
+const Fallback =
   <M>(h: Html.H<M>) =>
   (result: { readonly _tag: 'Initial' | 'Failure' }) =>
     result._tag === 'Failure' ? h.p.attr('role', 'alert').children('Could not load this page. Reload to try again.') : View.text('')
 
-export const pageFor = <M>(h: Html.H<M>, route: AppRoute) => {
+export const PageFor = <M>(h: Html.H<M>, route: AppRoute) => {
   // Each page instance is keyed by its URL, so a new project or scene mounts a fresh page.
   const key = AppRoute.print(route)
-  const common = { key, fallback: fallback(h) }
+  const common = { key, fallback: Fallback(h) }
   switch (route._tag) {
     case 'Dashboard':
       return Lazy.DashboardPage(h, common)

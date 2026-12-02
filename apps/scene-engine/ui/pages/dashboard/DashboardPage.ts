@@ -7,7 +7,7 @@ import type { WorkspaceOverview } from '@/types/wire'
 import { GetWorkspace } from '../../queries/GetWorkspace'
 import { SceneApi } from '../../shared/api'
 
-const view = <M>(h: Html.H<M>, { projects, diagnostics }: WorkspaceOverview) =>
+const DashboardView = <M>(h: Html.H<M>, { projects, diagnostics }: WorkspaceOverview) =>
   h.main.class('min-h-[100dvh] bg-[#111] px-6 py-7 text-gray-300').children(
     h.div.class('mx-auto max-w-5xl').children(
       h.header.class('mb-7 border-b border-[#2a2a2a] pb-5').children(
@@ -66,8 +66,8 @@ export const DashboardPageNoDeps = Html.component({
   view: (h) =>
     AsyncResult.match(h.queries.workspace, {
       onInitial: () => View.text(''),
-      onFailure: () => view(h, { projects: [], diagnostics: [] }),
-      onSuccess: ({ value }) => view(h, value),
+      onFailure: () => DashboardView(h, { projects: [], diagnostics: [] }),
+      onSuccess: ({ value }) => DashboardView(h, value),
     }),
 })
 

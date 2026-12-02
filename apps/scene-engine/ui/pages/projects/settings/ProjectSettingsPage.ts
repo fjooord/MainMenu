@@ -10,7 +10,7 @@ import { SceneApi } from '../../../shared/api'
 import { ProjectMenuCommands } from '../_components/ProjectMenuCommands'
 import { ProjectSettingsForm } from './ProjectSettingsForm'
 
-const view = <M>(h: Html.H<M>, projectId: string, project: ProjectManifest) =>
+const ProjectSettingsView = <M>(h: Html.H<M>, projectId: string, project: ProjectManifest) =>
   h.main.class('min-h-[100dvh] bg-[#111] px-6 py-7 text-gray-300').children(
     ProjectMenuCommands(h, { key: 'menu', props: { projectId } }),
     h.div.class('mx-auto max-w-4xl').children(
@@ -52,7 +52,7 @@ export const ProjectSettingsPageNoDeps = Html.component({
     AsyncResult.match(h.queries.project, {
       onInitial: () => View.text(''),
       onFailure: () => NotFound(h),
-      onSuccess: ({ value }) => view(h, h.props.projectId, value),
+      onSuccess: ({ value }) => ProjectSettingsView(h, h.props.projectId, value),
     }),
 })
 

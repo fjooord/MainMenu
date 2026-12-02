@@ -12,7 +12,7 @@ import { ProjectMenuCommands } from './_components/ProjectMenuCommands'
 
 const FLOW_LINK = 'grid gap-1 py-3 no-underline hover:bg-[#171717] md:grid-cols-[1fr_auto] md:items-center'
 
-const view = <M>(h: Html.H<M>, projectId: string, { project, scenes }: ProjectPageData) => {
+const ProjectView = <M>(h: Html.H<M>, projectId: string, { project, scenes }: ProjectPageData) => {
   const projectBase = `/projects/${encodeURIComponent(projectId)}`
   const flowLink = (path: string, title: string, note: string) =>
     h.a
@@ -108,7 +108,7 @@ export const ProjectPageNoDeps = Html.component({
     AsyncResult.match(h.queries.page, {
       onInitial: () => View.text(''),
       onFailure: () => NotFound(h),
-      onSuccess: ({ value }) => view(h, h.props.projectId, value),
+      onSuccess: ({ value }) => ProjectView(h, h.props.projectId, value),
     }),
 })
 

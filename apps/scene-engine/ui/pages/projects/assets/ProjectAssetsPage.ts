@@ -19,7 +19,7 @@ const typeHref = (projectId: string, type: AssetType | null) => {
 const ACTIVE = 'border-[#2a6da3] bg-[#173247] text-[#cfe6ff]'
 const INACTIVE = 'border-[#333] bg-[#1d1d1d] text-gray-400 hover:bg-[#252525]'
 
-const view = <M>(h: Html.H<M>, projectId: string, selectedType: AssetType | null, { project, assets }: ProjectAssetsPageData) =>
+const ProjectAssetsView = <M>(h: Html.H<M>, projectId: string, selectedType: AssetType | null, { project, assets }: ProjectAssetsPageData) =>
   h.main.class('min-h-[100dvh] bg-[#111] px-6 py-7 text-gray-300').children(
     ProjectMenuCommands(h, { key: 'menu', props: { projectId } }),
     h.div.class('mx-auto max-w-6xl').children(
@@ -106,7 +106,7 @@ export const ProjectAssetsPageNoDeps = Html.component({
       onFailure: () => NotFound(h),
       onSuccess: ({ value }) => {
         const type = h.props.type
-        return view(h, h.props.projectId, type && isAssetType(type) ? type : null, value)
+        return ProjectAssetsView(h, h.props.projectId, type && isAssetType(type) ? type : null, value)
       },
     }),
 })
