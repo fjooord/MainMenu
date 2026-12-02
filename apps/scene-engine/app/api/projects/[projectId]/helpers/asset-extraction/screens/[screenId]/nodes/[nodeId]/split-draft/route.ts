@@ -1,31 +1,33 @@
+import { Effect, Schema } from 'effect'
 import { NextResponse } from 'next/server'
 import { draftSplitPrompts } from '@/features/asset-extraction/store'
+import { badRequest, RouteFailure } from '@/server/errors'
+import { runRoute } from '@/server/runtime'
 
-// TODO(port:A-FN): POST: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
+const DraftBody = Schema.fromJsonString(Schema.Struct({ instruction: Schema.String }))
+
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ projectId: string; screenId: string; nodeId: string }> },
 ) {
-  try {
-    const { projectId, screenId, nodeId } = await params
-    const body = (await req.json()) as {
-      instruction?: unknown
-    }
-    if (typeof body.instruction !== 'string') {
-      return NextResponse.json({ error: 'Split instruction is required.' }, { status: 400 })
-    }
-    const draft = await draftSplitPrompts({
-      projectId,
-      screenId,
-      parentNodeId: nodeId,
-      instruction: body.instruction,
-    })
-    return NextResponse.json(draft)
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Prompt draft failed.'
-    return NextResponse.json(
-      { error: message },
-      { status: message.includes('already has a split') ? 409 : 500 },
-    )
-  }
+  const { projectId, screenId, nodeId } = await params
+  return runRoute(
+    Effect.gen(function* () {
+      const text = yield* Effect.tryPromise({
+        try: () => req.text(),
+        catch: (cause) =>
+          new RouteFailure({ status: 500, error: cause instanceof Error ? cause.message : 'Prompt draft failed.' }),
+      })
+      const body = yield* Schema.decodeUnknownEffect(DraftBody)(text).pipe(
+        Effect.mapError(() => badRequest('Split instruction is required.')),
+      )
+      const draft = yield* draftSplitPrompts({ projectId, screenId, parentNodeId: nodeId, instruction: body.instruction }).pipe(
+        Effect.catchTag('SplitConflict', (conflict) =>
+          Effect.fail(new RouteFailure({ status: 409, error: conflict.message })),
+        ),
+      )
+      return NextResponse.json(draft)
+    }),
+    { fallback: 'Prompt draft failed.' },
+  )
 }

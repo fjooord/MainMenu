@@ -1,10 +1,13 @@
 import { existsSync } from 'node:fs'
 import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { readAssetRegistry, writeAssetRegistry } from '@/lib/asset-library'
+import { Data, Effect, Option, Schema } from 'effect'
+import { readAssetRegistryEffect, writeAssetRegistryEffect } from '@/lib/asset-library'
 import { resolveProjectPaths } from '@/lib/project-paths'
+import { fsTry } from '@/server/errors'
+import { runServer } from '@/server/runtime'
 import type { AssetContainer } from '@/types/scene'
-import type { AssetCreationRecord, AssetCreationSummary } from './types'
+import { AssetCreationRecord, type AssetCreationSummary } from './types'
 
 const IMAGE_EXTENSIONS: Record<string, string> = {
   'image/png': 'png',
@@ -17,6 +20,16 @@ export interface UploadedAssetFile {
   type: string
   arrayBuffer: () => Promise<ArrayBuffer>
 }
+
+/** An id or upload that the asset-creation store does not accept. */
+export class AssetCreationInvalid extends Data.TaggedError('AssetCreationInvalid')<{
+  readonly message: string
+}> {}
+
+/** A project or asset creation that does not exist, or has no image to promote. */
+export class AssetCreationNotFound extends Data.TaggedError('AssetCreationNotFound')<{
+  readonly message: string
+}> {}
 
 function nowIso() {
   return new Date().toISOString()
@@ -31,12 +44,10 @@ function slugify(input: string) {
   return slug || 'asset'
 }
 
-function assertSafeId(id: string, label = 'id') {
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) {
-    throw new Error(`Invalid ${label}: ${id}`)
-  }
-  return id
-}
+const SAFE_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
+const safeId = (id: string, label = 'id'): Effect.Effect<string, AssetCreationInvalid> =>
+  SAFE_ID.test(id) ? Effect.succeed(id) : Effect.fail(new AssetCreationInvalid({ message: `Invalid ${label}: ${id}` }))
 
 function uniqueId(base: string, exists: (id: string) => boolean) {
   const root = slugify(base)
@@ -47,44 +58,40 @@ function uniqueId(base: string, exists: (id: string) => boolean) {
   return `${root}-${index}`
 }
 
-function helperRoot(projectId: string) {
-  const safeProjectId = assertSafeId(projectId, 'project id')
-  const projectPaths = resolveProjectPaths(safeProjectId)
-  if (!projectPaths) throw new Error(`Project not found: ${safeProjectId}`)
+/** The assets folder of a project. The project id is checked here. */
+const assetsRoot = Effect.fn('assetCreation.assetsRoot')(function* (projectId: string) {
+  const id = yield* safeId(projectId, 'project id')
+  const projectPaths = resolveProjectPaths(id)
+  if (!projectPaths) return yield* new AssetCreationNotFound({ message: `Project not found: ${id}` })
+  return path.join(projectPaths.root, 'ProjectSettings', 'helpers', 'asset-creation', 'assets')
+})
 
-  return path.join(projectPaths.root, 'ProjectSettings', 'helpers', 'asset-creation')
-}
+/** The paths of one asset creation. The asset id is checked here. */
+const assetPaths = Effect.fn('assetCreation.assetPaths')(function* (projectId: string, assetId: string) {
+  const root = yield* assetsRoot(projectId)
+  const dir = path.join(root, yield* safeId(assetId, 'asset id'))
+  return { dir, record: path.join(dir, 'asset-creation.json') }
+})
 
-function assetsRoot(projectId: string) {
-  return path.join(helperRoot(projectId), 'assets')
-}
+const decodeRecord = Schema.decodeUnknownEffect(Schema.fromJsonString(AssetCreationRecord))
 
-function assetDir(projectId: string, assetId: string) {
-  return path.join(assetsRoot(projectId), assertSafeId(assetId, 'asset id'))
-}
+const readRecord = (filePath: string) =>
+  fsTry('readFile', filePath, () => readFile(filePath, 'utf8')).pipe(Effect.flatMap(decodeRecord))
 
-function recordPath(projectId: string, assetId: string) {
-  return path.join(assetDir(projectId, assetId), 'asset-creation.json')
-}
+const writeText = (filePath: string, text: string) => fsTry('writeFile', filePath, () => writeFile(filePath, text, 'utf8'))
 
-// TODO(port:A-FN): readJson: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function readJson<T>(filePath: string): Promise<T> {
-  return JSON.parse(await readFile(filePath, 'utf8')) as T
-}
+const makeDir = (dir: string) => fsTry('mkdir', dir, () => mkdir(dir, { recursive: true }))
 
-// TODO(port:A-FN): writeJson: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function writeJson(filePath: string, value: unknown) {
-  await mkdir(path.dirname(filePath), { recursive: true })
-  await writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
-}
+const writeJson = (filePath: string, value: unknown) =>
+  makeDir(path.dirname(filePath)).pipe(Effect.andThen(writeText(filePath, `${JSON.stringify(value, null, 2)}\n`)))
 
 function imageExtension(file: UploadedAssetFile) {
   const byMime = IMAGE_EXTENSIONS[file.type]
-  if (byMime) return byMime
+  if (byMime) return Effect.succeed(byMime)
 
   const ext = path.extname(file.name).replace('.', '').toLowerCase()
-  if (['png', 'jpg', 'jpeg', 'webp'].includes(ext)) return ext === 'jpeg' ? 'jpg' : ext
-  throw new Error('Source image must be PNG, JPEG, or WebP.')
+  if (['png', 'jpg', 'jpeg', 'webp'].includes(ext)) return Effect.succeed(ext === 'jpeg' ? 'jpg' : ext)
+  return Effect.fail(new AssetCreationInvalid({ message: 'Source image must be PNG, JPEG, or WebP.' }))
 }
 
 function contentTypeForPath(filePath: string) {
@@ -106,55 +113,66 @@ function summarize(record: AssetCreationRecord): AssetCreationSummary {
   }
 }
 
-// TODO(port:A-FN): listAssetCreations: it uses `readJson` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-export async function listAssetCreations(projectId: string): Promise<AssetCreationSummary[]> {
-  const root = assetsRoot(projectId)
+export const readAssetCreations = Effect.fn('assetCreation.readAssetCreations')(function* (projectId: string) {
+  const root = yield* assetsRoot(projectId)
   if (!existsSync(root)) return []
 
-  const entries = await readdir(root, { withFileTypes: true })
-  // TODO(port:A-CALLBACK): map callback: it returns `readJson<AssetCreationRecord>(file).catch(() ...`, which may be a Promise
-  const records = await Promise.all(
-    entries
-      .filter((entry) => entry.isDirectory() && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entry.name))
-      .map(async (entry) => {
-        const file = recordPath(projectId, entry.name)
-        if (!existsSync(file)) return null
-        return readJson<AssetCreationRecord>(file).catch(() => null)
-      }),
+  const entries = yield* fsTry('readdir', root, () => readdir(root, { withFileTypes: true }))
+  // A folder whose record is missing or unreadable is skipped.
+  const records = yield* Effect.forEach(
+    entries.filter((entry) => entry.isDirectory() && SAFE_ID.test(entry.name)),
+    (entry) => {
+      const file = path.join(root, entry.name, 'asset-creation.json')
+      if (!existsSync(file)) return Effect.succeed(Option.none<AssetCreationRecord>())
+      return readRecord(file).pipe(Effect.option)
+    },
+    { concurrency: 'unbounded' },
   )
 
   return records
-    .filter((record): record is AssetCreationRecord => Boolean(record))
+    .flatMap((record) => (Option.isSome(record) ? [record.value] : []))
     .map(summarize)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+})
+
+/** The facade for the asset workbench page. */
+export function listAssetCreations(projectId: string): Promise<AssetCreationSummary[]> {
+  return runServer(readAssetCreations(projectId))
 }
 
-// TODO(port:A-FN): loadAssetCreation: it returns `readJson<AssetCreationRecord>(file)`, which may be a Promise
-export async function loadAssetCreation(
+export const readAssetCreation = Effect.fn('assetCreation.readAssetCreation')(function* (
   projectId: string,
   assetId: string,
-): Promise<AssetCreationRecord | null> {
-  const file = recordPath(projectId, assetId)
-  if (!existsSync(file)) return null
-  return readJson<AssetCreationRecord>(file)
+) {
+  const paths = yield* assetPaths(projectId, assetId)
+  if (!existsSync(paths.record)) return null
+  return yield* readRecord(paths.record)
+})
+
+/** The facade for the asset page. */
+export function loadAssetCreation(projectId: string, assetId: string): Promise<AssetCreationRecord | null> {
+  return runServer(readAssetCreation(projectId, assetId))
 }
 
-// TODO(port:A-FN): createAssetCreation: it awaits inside the operand of another await
-export async function createAssetCreation(input: {
+export const createAssetCreation = Effect.fn('assetCreation.createAssetCreation')(function* (input: {
   projectId: string
   name: string
   file: UploadedAssetFile
-}): Promise<AssetCreationRecord> {
+}) {
   const cleanedName = input.name.trim() || input.file.name.replace(/\.[^.]+$/, '')
-  await mkdir(assetsRoot(input.projectId), { recursive: true })
-  const existing = new Set((await readdir(assetsRoot(input.projectId)).catch(() => [])).filter(Boolean))
+  const root = yield* assetsRoot(input.projectId)
+  yield* makeDir(root)
+  const names = yield* fsTry('readdir', root, () => readdir(root)).pipe(Effect.orElseSucceed((): string[] => []))
+  const existing = new Set(names.filter(Boolean))
   const assetId = uniqueId(cleanedName, (candidate) => existing.has(candidate))
-  const dir = assetDir(input.projectId, assetId)
-  await mkdir(dir, { recursive: true })
+  const paths = yield* assetPaths(input.projectId, assetId)
+  yield* makeDir(paths.dir)
 
-  const ext = imageExtension(input.file)
+  const ext = yield* imageExtension(input.file)
   const sourceImage = `source.${ext}`
-  await writeFile(path.join(dir, sourceImage), Buffer.from(await input.file.arrayBuffer()))
+  const sourcePath = path.join(paths.dir, sourceImage)
+  const bytes = yield* fsTry('arrayBuffer', sourcePath, () => input.file.arrayBuffer())
+  yield* fsTry('writeFile', sourcePath, () => writeFile(sourcePath, Buffer.from(bytes)))
 
   const timestamp = nowIso()
   const record: AssetCreationRecord = {
@@ -176,73 +194,78 @@ export async function createAssetCreation(input: {
       '  height: auto;',
       '}',
     ].join('\n'),
-    renderImage: existsSync(path.join(dir, 'render.png')) ? 'render.png' : null,
+    renderImage: existsSync(path.join(paths.dir, 'render.png')) ? 'render.png' : null,
     promotedAssetId: null,
     createdAt: timestamp,
     updatedAt: timestamp,
   }
-  await writeJson(recordPath(input.projectId, assetId), record)
-  await writeFile(path.join(dir, 'component.html'), record.componentHtml, 'utf8')
-  await writeFile(path.join(dir, 'component.css'), record.componentCss, 'utf8')
+  yield* writeJson(paths.record, record)
+  yield* writeText(path.join(paths.dir, 'component.html'), record.componentHtml)
+  yield* writeText(path.join(paths.dir, 'component.css'), record.componentCss)
   return record
-}
+})
 
-// TODO(port:A-FN): updateAssetCreation: it uses `loadAssetCreation` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-export async function updateAssetCreation(input: {
+export const updateAssetCreation = Effect.fn('assetCreation.updateAssetCreation')(function* (input: {
   projectId: string
   assetId: string
   componentHtml: string
   componentCss: string
-}): Promise<AssetCreationRecord> {
-  const record = await loadAssetCreation(input.projectId, input.assetId)
-  if (!record) throw new Error(`Asset creation not found: ${input.assetId}`)
+}) {
+  const record = yield* readAssetCreation(input.projectId, input.assetId)
+  if (!record) return yield* new AssetCreationNotFound({ message: `Asset creation not found: ${input.assetId}` })
+  const paths = yield* assetPaths(input.projectId, input.assetId)
   const updated: AssetCreationRecord = {
     ...record,
     componentHtml: input.componentHtml,
     componentCss: input.componentCss,
-    renderImage: existsSync(path.join(assetDir(input.projectId, input.assetId), 'render.png')) ? 'render.png' : null,
+    renderImage: existsSync(path.join(paths.dir, 'render.png')) ? 'render.png' : null,
     updatedAt: nowIso(),
   }
-  const dir = assetDir(input.projectId, input.assetId)
-  await writeFile(path.join(dir, 'component.html'), updated.componentHtml, 'utf8')
-  await writeFile(path.join(dir, 'component.css'), updated.componentCss, 'utf8')
-  await writeJson(recordPath(input.projectId, input.assetId), updated)
+  yield* writeText(path.join(paths.dir, 'component.html'), updated.componentHtml)
+  yield* writeText(path.join(paths.dir, 'component.css'), updated.componentCss)
+  yield* writeJson(paths.record, updated)
   return updated
-}
+})
 
-// TODO(port:A-FN): resolveAssetCreationFile: it uses `loadAssetCreation` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-export async function resolveAssetCreationFile(
+export const resolveAssetCreationFile = Effect.fn('assetCreation.resolveAssetCreationFile')(function* (
   projectId: string,
   assetId: string,
   kind: 'source' | 'render',
-): Promise<{ filePath: string; contentType: string } | null> {
-  const record = await loadAssetCreation(projectId, assetId)
+) {
+  const record = yield* readAssetCreation(projectId, assetId)
   if (!record) return null
   const filename = kind === 'source' ? record.sourceImage : record.renderImage
   if (!filename) return null
-  const filePath = path.join(assetDir(projectId, assetId), filename)
+  const paths = yield* assetPaths(projectId, assetId)
+  const filePath = path.join(paths.dir, filename)
   if (!existsSync(filePath)) return null
   return { filePath, contentType: contentTypeForPath(filePath) }
-}
+})
 
-// TODO(port:A-FN): promoteAssetCreation: it uses `loadAssetCreation` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-export async function promoteAssetCreation(projectId: string, assetId: string) {
-  const record = await loadAssetCreation(projectId, assetId)
-  if (!record) throw new Error(`Asset creation not found: ${assetId}`)
+export const promoteAssetCreation = Effect.fn('assetCreation.promoteAssetCreation')(function* (
+  projectId: string,
+  assetId: string,
+) {
+  const record = yield* readAssetCreation(projectId, assetId)
+  if (!record) return yield* new AssetCreationNotFound({ message: `Asset creation not found: ${assetId}` })
   const projectPaths = resolveProjectPaths(projectId)
-  if (!projectPaths) throw new Error(`Project not found: ${projectId}`)
+  if (!projectPaths) return yield* new AssetCreationNotFound({ message: `Project not found: ${projectId}` })
 
+  const paths = yield* assetPaths(projectId, assetId)
   const source = record.renderImage ?? record.sourceImage
-  const sourcePath = path.join(assetDir(projectId, assetId), source)
-  if (!existsSync(sourcePath)) throw new Error('No source or render image is available to promote.')
+  const sourcePath = path.join(paths.dir, source)
+  if (!existsSync(sourcePath)) {
+    return yield* new AssetCreationNotFound({ message: 'No source or render image is available to promote.' })
+  }
 
   const ext = path.extname(source).replace('.', '') || 'png'
-  const registry = readAssetRegistry(projectId)
+  const registry = yield* readAssetRegistryEffect(projectId)
   const id = uniqueId(record.id, (candidate) => Boolean(registry[candidate]))
   const filename = `${id}.${ext}`
   const targetDir = projectPaths.mediaDir('image')
-  await mkdir(targetDir, { recursive: true })
-  await copyFile(sourcePath, path.join(targetDir, filename))
+  yield* makeDir(targetDir)
+  const targetPath = path.join(targetDir, filename)
+  yield* fsTry('copyFile', targetPath, () => copyFile(sourcePath, targetPath))
 
   const timestamp = nowIso()
   const entry: AssetContainer = {
@@ -255,13 +278,9 @@ export async function promoteAssetCreation(projectId: string, assetId: string) {
     updatedAt: timestamp,
   }
   registry[id] = entry
-  writeAssetRegistry(registry, projectId)
+  yield* writeAssetRegistryEffect(registry, projectId)
 
-  const updated: AssetCreationRecord = {
-    ...record,
-    promotedAssetId: id,
-    updatedAt: timestamp,
-  }
-  await writeJson(recordPath(projectId, assetId), updated)
+  const updated: AssetCreationRecord = { ...record, promotedAssetId: id, updatedAt: timestamp }
+  yield* writeJson(paths.record, updated)
   return { id, asset: entry, record: updated }
-}
+})

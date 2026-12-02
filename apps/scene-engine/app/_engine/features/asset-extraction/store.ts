@@ -1,27 +1,32 @@
 import { existsSync } from 'node:fs'
-import {
-  copyFile,
-  mkdir,
-  readFile,
-  rm,
-  writeFile,
-} from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { Config, Effect, Option, Redacted, Schema } from 'effect'
 import { resolveProjectPaths } from '@/lib/project-paths'
 import { discoverProjects, loadProject as loadSceneProject } from '@/lib/scenes'
-import { loadWorkspaceEnv } from '@/lib/workspace-env'
+import { fsTry } from '@/server/errors'
+import { runServer } from '@/server/runtime'
+import {
+  causeMessage,
+  ExtractionInvalid,
+  ExtractionNotFound,
+  ImageEditError,
+  PromptDraftError,
+  SplitConflict,
+  SplitMissing,
+} from './errors'
+import { nowIso, safeId, splitInstructionLabel, uniqueId } from './ids'
 import { buildSplitPromptDraftPrompt } from './split-prompt-draft'
-import { assertSafeId, nowIso, splitInstructionLabel, uniqueId } from './ids'
-import type {
-  CatalogSuggestion,
+import {
   ExtractionNode,
   ExtractionProject,
   ExtractionScreen,
   ExtractionSplit,
-  ProjectScreenRef,
-  ProjectSummary,
-  ScreenWorkspaceData,
-  SplitPromptDraft,
+  type CatalogSuggestion,
+  type ProjectScreenRef,
+  type ProjectSummary,
+  type ScreenWorkspaceData,
+  type SplitPromptDraft,
 } from './types'
 
 const IMAGE_EXTENSIONS: Record<string, string> = {
@@ -36,226 +41,248 @@ export interface UploadedImageFile {
   arrayBuffer: () => Promise<ArrayBuffer>
 }
 
-function helperRoot(projectId: string) {
-  const safeProjectId = assertSafeId(projectId, 'project id')
-  const projectPaths = resolveProjectPaths(safeProjectId)
-  if (!projectPaths) throw new Error(`Project not found: ${safeProjectId}`)
+// --- Paths -----------------------------------------------------------------
+// Every id that comes from a caller is checked with safeId once, where the
+// store resolves its paths. Ids the store writes itself (slugs, split node
+// ids) and ids read back from its own files are trusted.
 
-  return path.join(projectPaths.root, 'ProjectSettings', 'helpers', 'asset-extraction')
+interface ProjectPaths {
+  readonly root: string
+  readonly projectJson: string
 }
 
-function projectDir(projectId: string) {
-  return helperRoot(projectId)
-}
+const projectPaths = Effect.fn('assetExtraction.projectPaths')(function* (projectId: string) {
+  const id = yield* safeId(projectId, 'project id')
+  const resolved = resolveProjectPaths(id)
+  if (!resolved) return yield* new ExtractionNotFound({ message: `Project not found: ${id}` })
+  const root = path.join(resolved.root, 'ProjectSettings', 'helpers', 'asset-extraction')
+  return { root, projectJson: path.join(root, 'project.json') } satisfies ProjectPaths
+})
 
-function projectJsonPath(projectId: string) {
-  return path.join(projectDir(projectId), 'project.json')
-}
-
-function screenDir(projectId: string, screenId: string) {
-  return path.join(projectDir(projectId), 'screens', assertSafeId(screenId, 'screen id'))
-}
-
-function screenJsonPath(projectId: string, screenId: string) {
-  return path.join(screenDir(projectId, screenId), 'screen.json')
-}
-
-function nodeDir(projectId: string, screenId: string, nodeId: string) {
-  return path.join(screenDir(projectId, screenId), 'nodes', assertSafeId(nodeId, 'node id'))
-}
-
-function nodeJsonPath(projectId: string, screenId: string, nodeId: string) {
-  return path.join(nodeDir(projectId, screenId, nodeId), 'node.json')
-}
-
-function splitDir(projectId: string, screenId: string, splitId: string) {
-  return path.join(screenDir(projectId, screenId), 'splits', assertSafeId(splitId, 'split id'))
-}
-
-function splitJsonPath(projectId: string, screenId: string, splitId: string) {
-  return path.join(splitDir(projectId, screenId, splitId), 'split.json')
-}
-
-// TODO(port:A-FN): readJson: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function readJson<T>(filePath: string): Promise<T> {
-  return JSON.parse(await readFile(filePath, 'utf8')) as T
-}
-
-// TODO(port:A-FN): writeJson: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function writeJson(filePath: string, value: unknown) {
-  await mkdir(path.dirname(filePath), { recursive: true })
-  await writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
-}
-
-// TODO(port:A-FN): loadSplitWithPrompts: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function loadSplitWithPrompts(
-  projectId: string,
-  screenId: string,
-  splitId: string,
-): Promise<ExtractionSplit> {
-  const split = await readJson<ExtractionSplit>(splitJsonPath(projectId, screenId, splitId))
-  const splitPath = splitDir(projectId, screenId, splitId)
-  const [targetPrompt, residualPrompt] = await Promise.all([
-    readFile(path.join(splitPath, 'target-prompt.txt'), 'utf8').catch(() => split.targetPrompt),
-    readFile(path.join(splitPath, 'residual-prompt.txt'), 'utf8').catch(() => split.residualPrompt),
-  ])
-
+function screenPathsIn(project: ProjectPaths, screenId: string) {
+  const dir = path.join(project.root, 'screens', screenId)
+  const nodeDir = (nodeId: string) => path.join(dir, 'nodes', nodeId)
+  const splitDir = (splitId: string) => path.join(dir, 'splits', splitId)
   return {
-    ...split,
-    targetPrompt: targetPrompt?.trim(),
-    residualPrompt: residualPrompt?.trim(),
+    projectJson: project.projectJson,
+    dir,
+    screenJson: path.join(dir, 'screen.json'),
+    nodeDir,
+    nodeJson: (nodeId: string) => path.join(nodeDir(nodeId), 'node.json'),
+    nodeImage: (node: ExtractionNode) => path.join(dir, node.imagePath),
+    splitDir,
+    splitJson: (splitId: string) => path.join(splitDir(splitId), 'split.json'),
   }
 }
 
-function nodeImageFile(projectId: string, screenId: string, node: ExtractionNode) {
-  return path.join(screenDir(projectId, screenId), node.imagePath)
-}
+type ScreenPaths = ReturnType<typeof screenPathsIn>
 
-function imageExtension(file: UploadedImageFile): string {
+const screenPaths = Effect.fn('assetExtraction.screenPaths')(function* (projectId: string, screenId: string) {
+  const project = yield* projectPaths(projectId)
+  return screenPathsIn(project, yield* safeId(screenId, 'screen id'))
+})
+
+// --- Files -----------------------------------------------------------------
+
+const readJson = <A, I>(schema: Schema.Codec<A, I>, filePath: string) =>
+  fsTry('readFile', filePath, () => readFile(filePath, 'utf8')).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(schema))),
+  )
+
+const writeText = (filePath: string, text: string) => fsTry('writeFile', filePath, () => writeFile(filePath, text, 'utf8'))
+
+const writeJson = (filePath: string, value: unknown) =>
+  fsTry('mkdir', path.dirname(filePath), () => mkdir(path.dirname(filePath), { recursive: true })).pipe(
+    Effect.andThen(writeText(filePath, `${JSON.stringify(value, null, 2)}\n`)),
+  )
+
+const makeDir = (dir: string) => fsTry('mkdir', dir, () => mkdir(dir, { recursive: true }))
+
+/** Removes a directory and ignores a failure, as `rm --force` does. */
+const removeDir = (dir: string) => fsTry('rm', dir, () => rm(dir, { recursive: true, force: true })).pipe(Effect.ignore)
+
+/** Reads a JSON file when it exists, or succeeds with null. */
+const readJsonIfExists = <A, I>(schema: Schema.Codec<A, I>, filePath: string) =>
+  existsSync(filePath) ? readJson(schema, filePath) : Effect.succeed(null)
+
+const readPrompt = (filePath: string, fallback: string | undefined) =>
+  fsTry('readFile', filePath, () => readFile(filePath, 'utf8')).pipe(
+    Effect.map((text): string | undefined => text),
+    Effect.orElseSucceed(() => fallback),
+  )
+
+const loadSplitWithPrompts = Effect.fn('assetExtraction.loadSplitWithPrompts')(function* (
+  paths: ScreenPaths,
+  splitId: string,
+) {
+  const split = yield* readJson(ExtractionSplit, paths.splitJson(splitId))
+  const dir = paths.splitDir(splitId)
+  const [targetPrompt, residualPrompt] = yield* Effect.all(
+    [
+      readPrompt(path.join(dir, 'target-prompt.txt'), split.targetPrompt),
+      readPrompt(path.join(dir, 'residual-prompt.txt'), split.residualPrompt),
+    ],
+    { concurrency: 'unbounded' },
+  )
+  const { targetPrompt: _savedTarget, residualPrompt: _savedResidual, ...rest } = split
+  const loaded: ExtractionSplit = { ...rest }
+  const target = targetPrompt?.trim()
+  const residual = residualPrompt?.trim()
+  if (target !== undefined) loaded.targetPrompt = target
+  if (residual !== undefined) loaded.residualPrompt = residual
+  return loaded
+})
+
+const readSplits = (paths: ScreenPaths, screen: ExtractionScreen) =>
+  Effect.forEach(screen.splitOrder, (splitId) => readJson(ExtractionSplit, paths.splitJson(splitId)), {
+    concurrency: 'unbounded',
+  })
+
+function imageExtension(file: UploadedImageFile) {
   const byMime = IMAGE_EXTENSIONS[file.type]
-  if (byMime) return byMime
+  if (byMime) return Effect.succeed(byMime)
 
   const ext = path.extname(file.name).replace('.', '').toLowerCase()
-  if (['png', 'jpg', 'jpeg', 'webp'].includes(ext)) return ext === 'jpeg' ? 'jpg' : ext
-  throw new Error('Source image must be PNG, JPEG, or WebP.')
+  if (['png', 'jpg', 'jpeg', 'webp'].includes(ext)) return Effect.succeed(ext === 'jpeg' ? 'jpg' : ext)
+  return Effect.fail(new ExtractionInvalid({ message: 'Source image must be PNG, JPEG, or WebP.' }))
 }
 
-// TODO(port:A-FN): listProjects: it uses `readJson` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-export async function listProjects(): Promise<ProjectSummary[]> {
+// --- Projects and screens ----------------------------------------------------
+
+export const listProjects = Effect.fn('assetExtraction.listProjects')(function* () {
   const summaries: ProjectSummary[] = []
   for (const descriptor of discoverProjects()) {
-    const projectPath = projectJsonPath(descriptor.id)
-    if (!existsSync(projectPath)) continue
-    const project = await readJson<ExtractionProject>(projectPath).catch(() => null)
-    if (!project) continue
+    const paths = yield* projectPaths(descriptor.id)
+    if (!existsSync(paths.projectJson)) continue
+    const project = yield* readJson(ExtractionProject, paths.projectJson).pipe(Effect.option)
+    if (Option.isNone(project)) continue
     summaries.push({
-      id: project.id,
-      name: project.name,
-      screenCount: project.screens.length,
-      updatedAt: project.updatedAt,
+      id: project.value.id,
+      name: project.value.name,
+      screenCount: project.value.screens.length,
+      updatedAt: project.value.updatedAt,
     })
   }
   return summaries
+})
+
+export const readProject = Effect.fn('assetExtraction.readProject')(function* (projectId: string) {
+  const paths = yield* projectPaths(projectId)
+  return yield* readJsonIfExists(ExtractionProject, paths.projectJson)
+})
+
+/** The facade for the screen-breakdown page. */
+export function loadProject(projectId: string): Promise<ExtractionProject | null> {
+  return runServer(readProject(projectId))
 }
 
-// TODO(port:A-FN): loadProject: it returns `readJson<ExtractionProject>(filePath)`, which may be a Promise
-export async function loadProject(projectId: string): Promise<ExtractionProject | null> {
-  const filePath = projectJsonPath(projectId)
-  if (!existsSync(filePath)) return null
-  return readJson<ExtractionProject>(filePath)
-}
-
-// TODO(port:A-FN): ensureExtractionProject: it uses `loadProject` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-export async function ensureExtractionProject(projectId: string): Promise<ExtractionProject> {
-  const existing = await loadProject(projectId)
+export const ensureExtractionProject = Effect.fn('assetExtraction.ensureExtractionProject')(function* (
+  projectId: string,
+) {
+  const existing = yield* readProject(projectId)
   if (existing) return existing
 
   const sceneProject = loadSceneProject(projectId)
-  if (!sceneProject) throw new Error(`Project not found: ${projectId}`)
+  if (!sceneProject) return yield* new ExtractionNotFound({ message: `Project not found: ${projectId}` })
 
+  const paths = yield* projectPaths(projectId)
   const timestamp = nowIso()
   const project: ExtractionProject = {
-    id: assertSafeId(projectId, 'project id'),
+    id: projectId,
     name: sceneProject.name ?? projectId,
     screens: [],
     createdAt: timestamp,
     updatedAt: timestamp,
   }
-  await writeJson(projectJsonPath(project.id), project)
+  yield* writeJson(paths.projectJson, project)
   return project
-}
+})
 
-// TODO(port:A-FN): loadScreen: it returns `readJson<ExtractionScreen>(filePath)`, which may be a Promise
-export async function loadScreen(
-  projectId: string,
-  screenId: string,
-): Promise<ExtractionScreen | null> {
-  const filePath = screenJsonPath(projectId, screenId)
-  if (!existsSync(filePath)) return null
-  return readJson<ExtractionScreen>(filePath)
-}
+const readScreen = (paths: ScreenPaths) => readJsonIfExists(ExtractionScreen, paths.screenJson)
 
-// TODO(port:A-FN): loadNode: it returns `readJson<ExtractionNode>(filePath)`, which may be a Promise
-export async function loadNode(
-  projectId: string,
-  screenId: string,
-  nodeId: string,
-): Promise<ExtractionNode | null> {
-  const filePath = nodeJsonPath(projectId, screenId, nodeId)
-  if (!existsSync(filePath)) return null
-  return readJson<ExtractionNode>(filePath)
-}
+const readNode = (paths: ScreenPaths, nodeId: string) => readJsonIfExists(ExtractionNode, paths.nodeJson(nodeId))
 
-// TODO(port:A-FN): loadWorkspace: it uses `loadSplitWithPrompts` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-export async function loadWorkspace(
-  projectId: string,
-  screenId: string,
-): Promise<ScreenWorkspaceData | null> {
-  const project = await loadProject(projectId)
-  const screen = await loadScreen(projectId, screenId)
+const workspaceAt = Effect.fn('assetExtraction.workspaceAt')(function* (paths: ScreenPaths) {
+  const project = yield* readJsonIfExists(ExtractionProject, paths.projectJson)
+  const screen = yield* readScreen(paths)
   if (!project || !screen) return null
 
-  // TODO(port:A-CALLBACK): map callback: it returns `readJson<ExtractionNode>(nodeJsonPath(project...`, which may be a Promise
-  const nodes = await Promise.all(
-    screen.nodeOrder.map(async (nodeId) => readJson<ExtractionNode>(nodeJsonPath(projectId, screenId, nodeId))),
+  const nodes = yield* Effect.forEach(
+    screen.nodeOrder,
+    (nodeId) => readJson(ExtractionNode, paths.nodeJson(nodeId)),
+    { concurrency: 'unbounded' },
   )
-  // TODO(port:A-CALLBACK): map callback: it returns `loadSplitWithPrompts(projectId, screenId, spl...`, which may be a Promise
-  const splits = await Promise.all(
-    screen.splitOrder.map(async (splitId) => loadSplitWithPrompts(projectId, screenId, splitId)),
-  )
+  const splits = yield* Effect.forEach(screen.splitOrder, (splitId) => loadSplitWithPrompts(paths, splitId), {
+    concurrency: 'unbounded',
+  })
+  const workspace: ScreenWorkspaceData = { project, screen, nodes, splits }
+  return workspace
+})
 
-  return { project, screen, nodes, splits }
+export const readWorkspace = Effect.fn('assetExtraction.readWorkspace')(function* (
+  projectId: string,
+  screenId: string,
+) {
+  return yield* workspaceAt(yield* screenPaths(projectId, screenId))
+})
+
+/** The facade for the screen workspace page. */
+export function loadWorkspace(projectId: string, screenId: string): Promise<ScreenWorkspaceData | null> {
+  return runServer(readWorkspace(projectId, screenId))
 }
 
-// TODO(port:A-FN): createProject: it returns `ensureExtractionProject(match.id)`, which may be a Promise
-export async function createProject(name: string): Promise<ExtractionProject> {
+/** Reloads the workspace after a write; the screen was just written, so it exists. */
+const reloadWorkspace = Effect.fn('assetExtraction.reloadWorkspace')(function* (paths: ScreenPaths, failure: string) {
+  const workspace = yield* workspaceAt(paths)
+  if (!workspace) return yield* new ExtractionNotFound({ message: failure })
+  return workspace
+})
+
+export const createProject = Effect.fn('assetExtraction.createProject')(function* (name: string) {
   const match = discoverProjects().find((project) => project.name === name || project.id === name)
   if (!match) {
-    throw new Error('Extraction workspaces are now created from an existing Scene Engine project.')
+    return yield* new ExtractionNotFound({
+      message: 'Extraction workspaces are now created from an existing Scene Engine project.',
+    })
   }
-  return ensureExtractionProject(match.id)
-}
+  return yield* ensureExtractionProject(match.id)
+})
 
-// TODO(port:A-FN): updateProjectName: it uses `loadProject` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-export async function updateProjectName(
+export const updateProjectName = Effect.fn('assetExtraction.updateProjectName')(function* (
   projectId: string,
   name: string,
-): Promise<ExtractionProject> {
-  const project = await loadProject(projectId)
-  if (!project) throw new Error(`Project not found: ${projectId}`)
+) {
+  const project = yield* readProject(projectId)
+  if (!project) return yield* new ExtractionNotFound({ message: `Project not found: ${projectId}` })
 
   const cleanedName = name.trim()
-  if (!cleanedName) throw new Error('Project name is required.')
+  if (!cleanedName) return yield* new ExtractionInvalid({ message: 'Project name is required.' })
 
-  const updated: ExtractionProject = {
-    ...project,
-    name: cleanedName,
-    updatedAt: nowIso(),
-  }
-  await writeJson(projectJsonPath(projectId), updated)
+  const updated: ExtractionProject = { ...project, name: cleanedName, updatedAt: nowIso() }
+  const paths = yield* projectPaths(projectId)
+  yield* writeJson(paths.projectJson, updated)
   return updated
-}
+})
 
-// TODO(port:A-FN): createScreen: it awaits inside the operand of another await
-export async function createScreen(
+export const createScreen = Effect.fn('assetExtraction.createScreen')(function* (
   projectId: string,
   name: string,
   file: UploadedImageFile,
-): Promise<ExtractionScreen> {
-  const project = await ensureExtractionProject(projectId)
+) {
+  const project = yield* ensureExtractionProject(projectId)
   const cleanedName = name.trim()
-  if (!cleanedName) throw new Error('Screen name is required.')
+  if (!cleanedName) return yield* new ExtractionInvalid({ message: 'Screen name is required.' })
 
-  const screenId = uniqueId(cleanedName, (candidate) =>
-    project.screens.some((screen) => screen.id === candidate),
-  )
-  const dir = screenDir(projectId, screenId)
-  await mkdir(path.join(dir, 'nodes'), { recursive: true })
-  await mkdir(path.join(dir, 'splits'), { recursive: true })
+  const screenId = uniqueId(cleanedName, (candidate) => project.screens.some((screen) => screen.id === candidate))
+  const paths = yield* screenPaths(projectId, screenId)
+  yield* makeDir(path.join(paths.dir, 'nodes'))
+  yield* makeDir(path.join(paths.dir, 'splits'))
 
-  const ext = imageExtension(file)
+  const ext = yield* imageExtension(file)
   const sourceImage = `source.${ext}`
-  await writeFile(path.join(dir, sourceImage), Buffer.from(await file.arrayBuffer()))
+  const sourcePath = path.join(paths.dir, sourceImage)
+  const bytes = yield* fsTry('arrayBuffer', sourcePath, () => file.arrayBuffer())
+  yield* fsTry('writeFile', sourcePath, () => writeFile(sourcePath, Buffer.from(bytes)))
 
   const timestamp = nowIso()
   const rootNode: ExtractionNode = {
@@ -273,7 +300,7 @@ export async function createScreen(
     createdAt: timestamp,
     updatedAt: timestamp,
   }
-  await writeJson(nodeJsonPath(projectId, screenId, rootNode.id), rootNode)
+  yield* writeJson(paths.nodeJson(rootNode.id), rootNode)
 
   const screen: ExtractionScreen = {
     id: screenId,
@@ -287,50 +314,52 @@ export async function createScreen(
     createdAt: timestamp,
     updatedAt: timestamp,
   }
-  await writeJson(screenJsonPath(projectId, screenId), screen)
+  yield* writeJson(paths.screenJson, screen)
 
-  const screenRef: ProjectScreenRef = {
-    id: screen.id,
-    name: screen.name,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  }
+  const screenRef: ProjectScreenRef = { id: screen.id, name: screen.name, createdAt: timestamp, updatedAt: timestamp }
   const updatedProject: ExtractionProject = {
     ...project,
     screens: [...project.screens, screenRef],
     updatedAt: timestamp,
   }
-  await writeJson(projectJsonPath(projectId), updatedProject)
-
+  yield* writeJson(paths.projectJson, updatedProject)
   return screen
+})
+
+// --- Splits ------------------------------------------------------------------
+
+interface SplitTarget {
+  readonly projectId: string
+  readonly screenId: string
+  readonly parentNodeId: string
 }
 
-// TODO(port:A-FN): createSplit: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
-export async function createSplit(input: {
-  projectId: string
-  screenId: string
-  parentNodeId: string
-  instruction: string
-  targetPrompt: string
-  residualPrompt: string
-}): Promise<ScreenWorkspaceData> {
-  const screen = await loadScreen(input.projectId, input.screenId)
-  const project = await loadProject(input.projectId)
-  const parent = await loadNode(input.projectId, input.screenId, input.parentNodeId)
-  if (!project || !screen || !parent) throw new Error('Project, screen, or parent node was not found.')
+/** Loads the screen and the parent node a split acts on. */
+const loadSplitParent = Effect.fn('assetExtraction.loadSplitParent')(function* (input: SplitTarget) {
+  const paths = yield* screenPaths(input.projectId, input.screenId)
+  const parentNodeId = yield* safeId(input.parentNodeId, 'node id')
+  const screen = yield* readScreen(paths)
+  const project = yield* readJsonIfExists(ExtractionProject, paths.projectJson)
+  const parent = yield* readNode(paths, parentNodeId)
+  if (!project || !screen || !parent) {
+    return yield* new ExtractionNotFound({ message: 'Project, screen, or parent node was not found.' })
+  }
+  return { paths, screen, parent }
+})
+
+const ALREADY_SPLIT = 'This image already has a split. Select its target or residual child to continue decomposing.'
+
+export const createSplit = Effect.fn('assetExtraction.createSplit')(function* (
+  input: SplitTarget & { instruction: string; targetPrompt: string; residualPrompt: string },
+) {
+  const { paths, screen, parent } = yield* loadSplitParent(input)
 
   const instruction = input.instruction.trim()
-  if (!instruction) throw new Error('Split instruction is required.')
+  if (!instruction) return yield* new ExtractionInvalid({ message: 'Split instruction is required.' })
 
-  // TODO(port:A-CALLBACK): map callback: it returns `readJson<ExtractionSplit>(splitJsonPath(input...`, which may be a Promise
-  const existingSplits = await Promise.all(
-    screen.splitOrder.map(async (splitId) =>
-      readJson<ExtractionSplit>(splitJsonPath(input.projectId, input.screenId, splitId)),
-    ),
-  )
-  const existingChildSplit = existingSplits.find((split) => split.parentNodeId === parent.id)
-  if (existingChildSplit) {
-    throw new Error('This image already has a split. Select its target or residual child to continue decomposing.')
+  const existingSplits = yield* readSplits(paths, screen)
+  if (existingSplits.some((split) => split.parentNodeId === parent.id)) {
+    return yield* new SplitConflict({ message: ALREADY_SPLIT })
   }
 
   const timestamp = nowIso()
@@ -341,67 +370,49 @@ export async function createSplit(input: {
   const baseLabel = splitInstructionLabel(instruction)
   const targetNodeId = `${splitId}-target`
   const residualNodeId = `${splitId}-residual`
-  const targetPrompt = input.targetPrompt?.trim()
-  const residualPrompt = input.residualPrompt?.trim()
+  const targetPrompt = input.targetPrompt.trim()
+  const residualPrompt = input.residualPrompt.trim()
   if (!targetPrompt || !residualPrompt) {
-    throw new Error('Target and residual prompts are required. Draft prompts before confirming the split.')
-  }
-
-  const parentImage = nodeImageFile(input.projectId, input.screenId, parent)
-  const targetImagePath = path.join('nodes', targetNodeId, 'image.png')
-  const residualImagePath = path.join('nodes', residualNodeId, 'image.png')
-
-  const targetNode: ExtractionNode = {
-    id: targetNodeId,
-    projectId: input.projectId,
-    screenId: input.screenId,
-    parentId: parent.id,
-    splitId,
-    kind: 'target',
-    label: `Target: ${baseLabel}`,
-    imagePath: targetImagePath,
-    depth: parent.depth + 1,
-    status: 'generated',
-    instruction,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  }
-  const residualNode: ExtractionNode = {
-    id: residualNodeId,
-    projectId: input.projectId,
-    screenId: input.screenId,
-    parentId: parent.id,
-    splitId,
-    kind: 'residual',
-    label: `Residual after: ${baseLabel}`,
-    imagePath: residualImagePath,
-    depth: parent.depth + 1,
-    status: 'generated',
-    instruction,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  }
-
-  await mkdir(nodeDir(input.projectId, input.screenId, targetNode.id), { recursive: true })
-  await mkdir(nodeDir(input.projectId, input.screenId, residualNode.id), { recursive: true })
-  let imageEditMetadata: Awaited<ReturnType<typeof runSplitImageEdits>>
-  try {
-    imageEditMetadata = await runSplitImageEdits({
-      sourceImagePath: parentImage,
-      targetPrompt,
-      residualPrompt,
-      targetOutputPath: nodeImageFile(input.projectId, input.screenId, targetNode),
-      residualOutputPath: nodeImageFile(input.projectId, input.screenId, residualNode),
+    return yield* new ExtractionInvalid({
+      message: 'Target and residual prompts are required. Draft prompts before confirming the split.',
     })
-  } catch (err) {
-    await Promise.all([
-      rm(nodeDir(input.projectId, input.screenId, targetNode.id), { recursive: true, force: true }),
-      rm(nodeDir(input.projectId, input.screenId, residualNode.id), { recursive: true, force: true }),
-    ])
-    throw err
   }
-  await writeJson(nodeJsonPath(input.projectId, input.screenId, targetNode.id), targetNode)
-  await writeJson(nodeJsonPath(input.projectId, input.screenId, residualNode.id), residualNode)
+
+  const childNode = (id: string, kind: 'target' | 'residual', label: string): ExtractionNode => ({
+    id,
+    projectId: input.projectId,
+    screenId: input.screenId,
+    parentId: parent.id,
+    splitId,
+    kind,
+    label,
+    imagePath: path.join('nodes', id, 'image.png'),
+    depth: parent.depth + 1,
+    status: 'generated',
+    instruction,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  })
+  const targetNode = childNode(targetNodeId, 'target', `Target: ${baseLabel}`)
+  const residualNode = childNode(residualNodeId, 'residual', `Residual after: ${baseLabel}`)
+
+  yield* makeDir(paths.nodeDir(targetNode.id))
+  yield* makeDir(paths.nodeDir(residualNode.id))
+  const imageEditMetadata = yield* runSplitImageEdits({
+    sourceImagePath: paths.nodeImage(parent),
+    targetPrompt,
+    residualPrompt,
+    targetOutputPath: paths.nodeImage(targetNode),
+    residualOutputPath: paths.nodeImage(residualNode),
+  }).pipe(
+    Effect.onError(() =>
+      Effect.all([removeDir(paths.nodeDir(targetNode.id)), removeDir(paths.nodeDir(residualNode.id))], {
+        concurrency: 'unbounded',
+      }),
+    ),
+  )
+  yield* writeJson(paths.nodeJson(targetNode.id), targetNode)
+  yield* writeJson(paths.nodeJson(residualNode.id), residualNode)
 
   const split: ExtractionSplit = {
     id: splitId,
@@ -418,25 +429,19 @@ export async function createSplit(input: {
     updatedAt: timestamp,
   }
 
-  const splitPath = splitDir(input.projectId, input.screenId, splitId)
-  await mkdir(splitPath, { recursive: true })
-  await writeJson(splitJsonPath(input.projectId, input.screenId, splitId), split)
-  await writeJson(path.join(splitPath, 'request.json'), {
+  const splitPath = paths.splitDir(splitId)
+  yield* makeDir(splitPath)
+  yield* writeJson(paths.splitJson(splitId), split)
+  yield* writeJson(path.join(splitPath, 'request.json'), {
     split_id: splitId,
     parent_node_id: parent.id,
     instruction,
-    outputs: {
-      target_node_id: targetNode.id,
-      residual_node_id: residualNode.id,
-    },
-    prompts: {
-      target: targetPrompt,
-      residual: residualPrompt,
-    },
+    outputs: { target_node_id: targetNode.id, residual_node_id: residualNode.id },
+    prompts: { target: targetPrompt, residual: residualPrompt },
     image_generation: imageEditMetadata,
   })
-  await writeFile(path.join(splitPath, 'target-prompt.txt'), targetPrompt, 'utf8')
-  await writeFile(path.join(splitPath, 'residual-prompt.txt'), residualPrompt, 'utf8')
+  yield* writeText(path.join(splitPath, 'target-prompt.txt'), targetPrompt)
+  yield* writeText(path.join(splitPath, 'residual-prompt.txt'), residualPrompt)
 
   const updatedScreen: ExtractionScreen = {
     ...screen,
@@ -444,74 +449,49 @@ export async function createSplit(input: {
     splitOrder: [...screen.splitOrder, split.id],
     updatedAt: timestamp,
   }
-  await writeJson(screenJsonPath(input.projectId, input.screenId), updatedScreen)
-  await touchProjectScreen(input.projectId, input.screenId, timestamp)
+  yield* writeJson(paths.screenJson, updatedScreen)
+  yield* touchProjectScreen(paths, input.screenId, timestamp)
+  return yield* reloadWorkspace(paths, 'Failed to reload workspace after split.')
+})
 
-  const workspace = await loadWorkspace(input.projectId, input.screenId)
-  if (!workspace) throw new Error('Failed to reload workspace after split.')
-  return workspace
-}
-
-// TODO(port:A-FN): draftSplitPrompts: it returns `draftSplitPromptsWithModel({ projectId: input...`, which may be a Promise
-export async function draftSplitPrompts(input: {
-  projectId: string
-  screenId: string
-  parentNodeId: string
-  instruction: string
-}): Promise<SplitPromptDraft> {
-  const screen = await loadScreen(input.projectId, input.screenId)
-  const project = await loadProject(input.projectId)
-  const parent = await loadNode(input.projectId, input.screenId, input.parentNodeId)
-  if (!project || !screen || !parent) throw new Error('Project, screen, or parent node was not found.')
+export const draftSplitPrompts = Effect.fn('assetExtraction.draftSplitPrompts')(function* (
+  input: SplitTarget & { instruction: string },
+) {
+  const { paths, screen, parent } = yield* loadSplitParent(input)
 
   const instruction = input.instruction.trim()
-  if (!instruction) throw new Error('Split instruction is required.')
+  if (!instruction) return yield* new ExtractionInvalid({ message: 'Split instruction is required.' })
 
-  // TODO(port:A-CALLBACK): map callback: it returns `readJson<ExtractionSplit>(splitJsonPath(input...`, which may be a Promise
-  const splits = await Promise.all(
-    screen.splitOrder.map(async (splitId) =>
-      readJson<ExtractionSplit>(splitJsonPath(input.projectId, input.screenId, splitId)),
-    ),
-  )
+  const splits = yield* readSplits(paths, screen)
   if (splits.some((split) => split.parentNodeId === parent.id)) {
-    throw new Error('This image already has a split. Select its target or residual child to continue decomposing.')
+    return yield* new SplitConflict({ message: ALREADY_SPLIT })
+  }
+  return yield* draftSplitPromptsWithModel({ imagePath: paths.nodeImage(parent), parent, instruction })
+})
+
+export const generateNodeSplitImages = Effect.fn('assetExtraction.generateNodeSplitImages')(function* (
+  input: SplitTarget,
+) {
+  const { paths, screen, parent } = yield* loadSplitParent(input)
+
+  const splits = yield* Effect.forEach(screen.splitOrder, (splitId) => loadSplitWithPrompts(paths, splitId), {
+    concurrency: 'unbounded',
+  })
+  const split = splits.find((candidate) => candidate.parentNodeId === parent.id)
+  if (!split) return yield* new SplitMissing({ message: 'This image does not have a split to generate.' })
+
+  const targetNode = yield* readNode(paths, split.targetNodeId)
+  const residualNode = yield* readNode(paths, split.residualNodeId)
+  if (!targetNode || !residualNode) {
+    return yield* new ExtractionNotFound({ message: 'Split target or residual node was not found.' })
   }
 
-  return draftSplitPromptsWithModel({
-    projectId: input.projectId,
-    screenId: input.screenId,
-    parent,
-    instruction,
-  })
-}
-
-// TODO(port:A-FN): generateNodeSplitImages: it uses `loadSplitWithPrompts` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-export async function generateNodeSplitImages(input: {
-  projectId: string
-  screenId: string
-  parentNodeId: string
-}): Promise<ScreenWorkspaceData> {
-  const screen = await loadScreen(input.projectId, input.screenId)
-  const project = await loadProject(input.projectId)
-  const parent = await loadNode(input.projectId, input.screenId, input.parentNodeId)
-  if (!project || !screen || !parent) throw new Error('Project, screen, or parent node was not found.')
-
-  // TODO(port:A-CALLBACK): map callback: it returns `loadSplitWithPrompts(input.projectId, input.s...`, which may be a Promise
-  const splits = await Promise.all(
-    screen.splitOrder.map(async (splitId) => loadSplitWithPrompts(input.projectId, input.screenId, splitId)),
-  )
-  const split = splits.find((candidate) => candidate.parentNodeId === parent.id)
-  if (!split) throw new Error('This image does not have a split to generate.')
-
-  const targetNode = await loadNode(input.projectId, input.screenId, split.targetNodeId)
-  const residualNode = await loadNode(input.projectId, input.screenId, split.residualNodeId)
-  if (!targetNode || !residualNode) throw new Error('Split target or residual node was not found.')
-
-  const splitPath = splitDir(input.projectId, input.screenId, split.id)
   const targetPrompt = split.targetPrompt?.trim()
   const residualPrompt = split.residualPrompt?.trim()
   if (!targetPrompt || !residualPrompt) {
-    throw new Error('Split image generation requires the saved target and residual prompts.')
+    return yield* new ExtractionInvalid({
+      message: 'Split image generation requires the saved target and residual prompts.',
+    })
   }
 
   const timestamp = nowIso()
@@ -528,71 +508,48 @@ export async function generateNodeSplitImages(input: {
     updatedAt: timestamp,
   }
 
-  const imageEditMetadata = await runSplitImageEdits({
-    sourceImagePath: nodeImageFile(input.projectId, input.screenId, parent),
-    targetPrompt: targetPrompt.trim(),
-    residualPrompt: residualPrompt.trim(),
-    targetOutputPath: nodeImageFile(input.projectId, input.screenId, updatedTargetNode),
-    residualOutputPath: nodeImageFile(input.projectId, input.screenId, updatedResidualNode),
+  const imageEditMetadata = yield* runSplitImageEdits({
+    sourceImagePath: paths.nodeImage(parent),
+    targetPrompt,
+    residualPrompt,
+    targetOutputPath: paths.nodeImage(updatedTargetNode),
+    residualOutputPath: paths.nodeImage(updatedResidualNode),
   })
 
-  const updatedSplit: ExtractionSplit = {
-    ...split,
-    status: 'generated',
-    updatedAt: timestamp,
-  }
+  const updatedSplit: ExtractionSplit = { ...split, status: 'generated', updatedAt: timestamp }
 
-  await writeJson(nodeJsonPath(input.projectId, input.screenId, updatedTargetNode.id), updatedTargetNode)
-  await writeJson(nodeJsonPath(input.projectId, input.screenId, updatedResidualNode.id), updatedResidualNode)
-  await writeJson(splitJsonPath(input.projectId, input.screenId, updatedSplit.id), updatedSplit)
-  await writeJson(path.join(splitPath, 'generation-result.json'), imageEditMetadata)
-  await touchProjectScreen(input.projectId, input.screenId, timestamp)
+  yield* writeJson(paths.nodeJson(updatedTargetNode.id), updatedTargetNode)
+  yield* writeJson(paths.nodeJson(updatedResidualNode.id), updatedResidualNode)
+  yield* writeJson(paths.splitJson(updatedSplit.id), updatedSplit)
+  yield* writeJson(path.join(paths.splitDir(split.id), 'generation-result.json'), imageEditMetadata)
+  yield* touchProjectScreen(paths, input.screenId, timestamp)
+  return yield* reloadWorkspace(paths, 'Failed to reload workspace after generating split images.')
+})
 
-  const workspace = await loadWorkspace(input.projectId, input.screenId)
-  if (!workspace) throw new Error('Failed to reload workspace after generating split images.')
-  return workspace
-}
-
-// TODO(port:A-FN): setNodeFinal: it uses `loadNode` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-export async function setNodeFinal(input: {
+export const setNodeFinal = Effect.fn('assetExtraction.setNodeFinal')(function* (input: {
   projectId: string
   screenId: string
   nodeId: string
   final: boolean
-}): Promise<ExtractionNode> {
-  const node = await loadNode(input.projectId, input.screenId, input.nodeId)
-  if (!node) throw new Error(`Node not found: ${input.nodeId}`)
+}) {
+  const paths = yield* screenPaths(input.projectId, input.screenId)
+  const nodeId = yield* safeId(input.nodeId, 'node id')
+  const node = yield* readNode(paths, nodeId)
+  if (!node) return yield* new ExtractionNotFound({ message: `Node not found: ${input.nodeId}` })
   const timestamp = nowIso()
-  const updated: ExtractionNode = {
-    ...node,
-    status: input.final ? 'final' : 'active',
-    updatedAt: timestamp,
-  }
-  await writeJson(nodeJsonPath(input.projectId, input.screenId, input.nodeId), updated)
-  await touchProjectScreen(input.projectId, input.screenId, timestamp)
+  const updated: ExtractionNode = { ...node, status: input.final ? 'final' : 'active', updatedAt: timestamp }
+  yield* writeJson(paths.nodeJson(nodeId), updated)
+  yield* touchProjectScreen(paths, input.screenId, timestamp)
   return updated
-}
+})
 
-// TODO(port:A-FN): deleteNodeSplit: it uses `readJson` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-export async function deleteNodeSplit(input: {
-  projectId: string
-  screenId: string
-  parentNodeId: string
-}): Promise<ScreenWorkspaceData> {
-  const screen = await loadScreen(input.projectId, input.screenId)
-  const project = await loadProject(input.projectId)
-  const parent = await loadNode(input.projectId, input.screenId, input.parentNodeId)
-  if (!project || !screen || !parent) throw new Error('Project, screen, or parent node was not found.')
+export const deleteNodeSplit = Effect.fn('assetExtraction.deleteNodeSplit')(function* (input: SplitTarget) {
+  const { paths, screen, parent } = yield* loadSplitParent(input)
 
-  // TODO(port:A-CALLBACK): map callback: it returns `readJson<ExtractionSplit>(splitJsonPath(input...`, which may be a Promise
-  const splits = await Promise.all(
-    screen.splitOrder.map(async (splitId) =>
-      readJson<ExtractionSplit>(splitJsonPath(input.projectId, input.screenId, splitId)),
-    ),
-  )
+  const splits = yield* readSplits(paths, screen)
   const initialSplits = splits.filter((split) => split.parentNodeId === parent.id)
   if (initialSplits.length === 0) {
-    throw new Error('This image does not have a split to delete.')
+    return yield* new SplitMissing({ message: 'This image does not have a split to delete.' })
   }
 
   const splitsByParent = new Map<string, ExtractionSplit[]>()
@@ -629,58 +586,44 @@ export async function deleteNodeSplit(input: {
     updatedAt: timestamp,
   }
 
-  await writeJson(screenJsonPath(input.projectId, input.screenId), updatedScreen)
-  await Promise.all(
-    [...splitIdsToDelete].map((splitId) =>
-      rm(splitDir(input.projectId, input.screenId, splitId), { recursive: true, force: true }),
-    ),
-  )
-  await Promise.all(
-    [...nodeIdsToDelete].map((nodeId) =>
-      rm(nodeDir(input.projectId, input.screenId, nodeId), { recursive: true, force: true }),
-    ),
-  )
-  await touchProjectScreen(input.projectId, input.screenId, timestamp)
+  yield* writeJson(paths.screenJson, updatedScreen)
+  yield* Effect.forEach(splitIdsToDelete, (splitId) => removeDir(paths.splitDir(splitId)), {
+    concurrency: 'unbounded',
+  })
+  yield* Effect.forEach(nodeIdsToDelete, (nodeId) => removeDir(paths.nodeDir(nodeId)), {
+    concurrency: 'unbounded',
+  })
+  yield* touchProjectScreen(paths, input.screenId, timestamp)
+  return yield* reloadWorkspace(paths, 'Failed to reload workspace after deleting split.')
+})
 
-  const workspace = await loadWorkspace(input.projectId, input.screenId)
-  if (!workspace) throw new Error('Failed to reload workspace after deleting split.')
-  return workspace
-}
-
-// TODO(port:A-FN): resolveNodeImage: it uses `loadNode` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-export async function resolveNodeImage(
+export const resolveNodeImage = Effect.fn('assetExtraction.resolveNodeImage')(function* (
   projectId: string,
   screenId: string,
   nodeId: string,
-): Promise<{ filePath: string; contentType: string } | null> {
-  const node = await loadNode(projectId, screenId, nodeId)
+) {
+  const paths = yield* screenPaths(projectId, screenId)
+  const node = yield* readNode(paths, yield* safeId(nodeId, 'node id'))
   if (!node) return null
-  const filePath = nodeImageFile(projectId, screenId, node)
+  const filePath = paths.nodeImage(node)
   if (!existsSync(filePath)) return null
+  return { filePath, contentType: contentTypeForPath(filePath) }
+})
 
-  const ext = path.extname(filePath).toLowerCase()
-  const contentType =
-    ext === '.jpg' || ext === '.jpeg'
-      ? 'image/jpeg'
-      : ext === '.webp'
-        ? 'image/webp'
-        : 'image/png'
-  return { filePath, contentType }
-}
-
-// TODO(port:A-FN): touchProjectScreen: it uses `loadProject` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-async function touchProjectScreen(projectId: string, screenId: string, timestamp: string) {
-  const project = await loadProject(projectId)
+const touchProjectScreen = Effect.fn('assetExtraction.touchProjectScreen')(function* (
+  paths: ScreenPaths,
+  screenId: string,
+  timestamp: string,
+) {
+  const project = yield* readJsonIfExists(ExtractionProject, paths.projectJson)
   if (!project) return
   const updatedProject: ExtractionProject = {
     ...project,
-    screens: project.screens.map((screen) =>
-      screen.id === screenId ? { ...screen, updatedAt: timestamp } : screen,
-    ),
+    screens: project.screens.map((screen) => (screen.id === screenId ? { ...screen, updatedAt: timestamp } : screen)),
     updatedAt: timestamp,
   }
-  await writeJson(projectJsonPath(projectId), updatedProject)
-}
+  yield* writeJson(paths.projectJson, updatedProject)
+})
 
 function defaultCatalogSuggestions(): CatalogSuggestion[] {
   return [
@@ -705,67 +648,64 @@ function defaultCatalogSuggestions(): CatalogSuggestion[] {
   ]
 }
 
-// TODO(port:A-FN): runSplitImageEdits: it uses `editImageWithOpenAI` where the rule cannot yield an Effect, and a runner must not run inside an Effect
-async function runSplitImageEdits(input: {
+// --- Image edits (OpenAI) ------------------------------------------------------
+
+const ImageSettings = Config.all({
+  mode: Config.option(Config.String('ASSET_PIPELINE_IMAGE_MODE')),
+  model: Config.String('ASSET_PIPELINE_IMAGE_MODEL').pipe(Config.withDefault('gpt-image-2')),
+  size: Config.String('ASSET_PIPELINE_IMAGE_SIZE').pipe(Config.withDefault('auto')),
+  quality: Config.String('ASSET_PIPELINE_IMAGE_QUALITY').pipe(Config.withDefault('high')),
+})
+
+const runSplitImageEdits = Effect.fn('assetExtraction.runSplitImageEdits')(function* (input: {
   sourceImagePath: string
   targetPrompt: string
   residualPrompt: string
   targetOutputPath: string
   residualOutputPath: string
 }) {
-  if (process.env.ASSET_PIPELINE_IMAGE_MODE === 'placeholder') {
-    await Promise.all([
-      copyFile(input.sourceImagePath, input.targetOutputPath),
-      copyFile(input.sourceImagePath, input.residualOutputPath),
-    ])
-    return {
-      mode: 'placeholder',
-      model: null,
-      size: null,
-      quality: null,
-      output_format: null,
-    }
+  const settings = yield* ImageSettings
+  if (Option.getOrUndefined(settings.mode) === 'placeholder') {
+    yield* Effect.all(
+      [input.targetOutputPath, input.residualOutputPath].map((outputPath) =>
+        fsTry('copyFile', outputPath, () => copyFile(input.sourceImagePath, outputPath)),
+      ),
+      { concurrency: 'unbounded' },
+    )
+    return { mode: 'placeholder', model: null, size: null, quality: null, output_format: null }
   }
 
-  const model = process.env.ASSET_PIPELINE_IMAGE_MODEL ?? 'gpt-image-2'
-  const size = process.env.ASSET_PIPELINE_IMAGE_SIZE ?? 'auto'
-  const quality = process.env.ASSET_PIPELINE_IMAGE_QUALITY ?? 'high'
+  const { model, size, quality } = settings
   const outputFormat = 'png'
+  const edit = (prompt: string, outputPath: string) =>
+    editImageWithOpenAI({ sourceImagePath: input.sourceImagePath, prompt, outputPath, model, size, quality, outputFormat })
+  const [target, residual] = yield* Effect.all(
+    [edit(input.targetPrompt, input.targetOutputPath), edit(input.residualPrompt, input.residualOutputPath)],
+    { concurrency: 'unbounded' },
+  )
 
-  const [targetResult, residualResult] = await Promise.all([
-    editImageWithOpenAI({
-      sourceImagePath: input.sourceImagePath,
-      prompt: input.targetPrompt,
-      outputPath: input.targetOutputPath,
-      model,
-      size,
-      quality,
-      outputFormat,
-    }),
-    editImageWithOpenAI({
-      sourceImagePath: input.sourceImagePath,
-      prompt: input.residualPrompt,
-      outputPath: input.residualOutputPath,
-      model,
-      size,
-      quality,
-      outputFormat,
-    }),
-  ])
+  return { mode: 'openai-image-edit', model, size, quality, output_format: outputFormat, target, residual }
+})
 
-  return {
-    mode: 'openai-image-edit',
-    model,
-    size,
-    quality,
-    output_format: outputFormat,
-    target: targetResult,
-    residual: residualResult,
-  }
-}
+const OpenAiImagePayload = Schema.Struct({
+  data: Schema.optionalKey(Schema.Array(Schema.Struct({ b64_json: Schema.optionalKey(Schema.String) }))),
+  error: Schema.optionalKey(Schema.Struct({ message: Schema.optionalKey(Schema.String) })),
+})
+type OpenAiImagePayload = typeof OpenAiImagePayload.Type
 
-// TODO(port:A-FN): editImageWithOpenAI: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function editImageWithOpenAI(input: {
+/** A body that is not the expected JSON is kept as the error message, as the API's own text. */
+const decodeOpenAiImagePayload = (text: string): OpenAiImagePayload =>
+  Option.getOrElse(Schema.decodeUnknownOption(Schema.fromJsonString(OpenAiImagePayload))(text), () => ({
+    error: { message: text },
+  }))
+
+/** Reads an API key; an unset or empty key is None. */
+const apiKey = (name: string) =>
+  Config.option(Config.Redacted(name)).pipe(
+    Effect.map(Option.filter((key) => Redacted.value(key) !== '')),
+  )
+
+const editImageWithOpenAI = Effect.fn('assetExtraction.editImageWithOpenAI')(function* (input: {
   sourceImagePath: string
   prompt: string
   outputPath: string
@@ -774,121 +714,142 @@ async function editImageWithOpenAI(input: {
   quality: string
   outputFormat: 'png'
 }) {
-  loadWorkspaceEnv()
-  const apiKey = process.env.OPENAI_API_KEY
-  if (!apiKey) {
-    throw new Error(
-      'OPENAI_API_KEY is required to generate split images. Set ASSET_PIPELINE_IMAGE_MODE=placeholder to create placeholder copies instead.',
-    )
+  const key = yield* apiKey('OPENAI_API_KEY')
+  if (Option.isNone(key)) {
+    return yield* new ImageEditError({
+      message:
+        'OPENAI_API_KEY is required to generate split images. Set ASSET_PIPELINE_IMAGE_MODE=placeholder to create placeholder copies instead.',
+    })
   }
 
-  const sourceBytes = await readFile(input.sourceImagePath)
+  const sourceBytes = yield* fsTry('readFile', input.sourceImagePath, () => readFile(input.sourceImagePath))
   const form = new FormData()
   form.append('model', input.model)
   form.append('prompt', input.prompt)
   form.append(
     'image',
-    new Blob([new Uint8Array(sourceBytes)], {
-      type: contentTypeForPath(input.sourceImagePath),
-    }),
+    new Blob([new Uint8Array(sourceBytes)], { type: contentTypeForPath(input.sourceImagePath) }),
     path.basename(input.sourceImagePath),
   )
   if (input.size) form.append('size', input.size)
   if (input.quality) form.append('quality', input.quality)
   form.append('output_format', input.outputFormat)
 
-  const response = await fetch('https://api.openai.com/v1/images/edits', {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${apiKey}`,
-    },
-    body: form,
+  const failed = (cause: unknown) => new ImageEditError({ message: causeMessage(cause), cause })
+  const response = yield* Effect.tryPromise({
+    try: () =>
+      fetch('https://api.openai.com/v1/images/edits', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${Redacted.value(key.value)}` },
+        body: form,
+      }),
+    catch: failed,
   })
-  const responseText = await response.text()
-  const payload = (responseText
-    ? safeJsonParse(responseText)
-    : {}) as {
-    data?: Array<{ b64_json?: string }>
-    error?: { message?: string }
-  }
+  const responseText = yield* Effect.tryPromise({ try: () => response.text(), catch: failed })
+  const payload: OpenAiImagePayload = responseText ? decodeOpenAiImagePayload(responseText) : {}
 
   if (!response.ok) {
-    throw new Error(
-      `Image edit failed: ${response.status}${payload.error?.message ? ` ${payload.error.message}` : ''}`,
-    )
+    const detail = payload.error?.message
+    return yield* new ImageEditError({ message: `Image edit failed: ${response.status}${detail ? ` ${detail}` : ''}` })
   }
 
   const imageBase64 = payload.data?.[0]?.b64_json
-  if (!imageBase64) throw new Error('Image edit response did not include image data.')
+  if (!imageBase64) return yield* new ImageEditError({ message: 'Image edit response did not include image data.' })
 
-  await writeFile(input.outputPath, Buffer.from(imageBase64, 'base64'))
-  return {
-    bytes: Buffer.byteLength(imageBase64, 'base64'),
-  }
-}
+  yield* fsTry('writeFile', input.outputPath, () => writeFile(input.outputPath, Buffer.from(imageBase64, 'base64')))
+  return { bytes: Buffer.byteLength(imageBase64, 'base64') }
+})
 
-// TODO(port:A-FN): draftSplitPromptsWithModel: convertible: no await or throw in try, no runner in reach, no returned Promise
-async function draftSplitPromptsWithModel(input: {
-  projectId: string
-  screenId: string
+// --- Prompt drafts (Anthropic) -------------------------------------------------
+
+const TextPart = Schema.Struct({ text: Schema.optionalKey(Schema.Unknown) })
+
+/** The Messages API body; `output_text` and `output` cover a Responses-style body. */
+const PromptModelResponse = Schema.Struct({
+  content: Schema.optionalKey(Schema.Array(TextPart)),
+  output_text: Schema.optionalKey(Schema.Unknown),
+  output: Schema.optionalKey(Schema.Unknown),
+})
+type PromptModelResponse = typeof PromptModelResponse.Type
+
+const OutputItem = Schema.Struct({ content: Schema.optionalKey(Schema.Array(TextPart)) })
+const decodeOutputItem = Schema.decodeUnknownOption(OutputItem)
+
+const PromptDraftFields = Schema.Struct({ targetPrompt: Schema.String, residualPrompt: Schema.String })
+const decodePromptDraftFields = Schema.decodeUnknownEffect(Schema.fromJsonString(PromptDraftFields))
+
+const PromptSettings = Config.String('ASSET_PIPELINE_PROMPT_MODEL').pipe(Config.withDefault('claude-opus-4-7'))
+
+const draftSplitPromptsWithModel = Effect.fn('assetExtraction.draftSplitPromptsWithModel')(function* (input: {
+  imagePath: string
   parent: ExtractionNode
   instruction: string
-}): Promise<SplitPromptDraft> {
-  loadWorkspaceEnv()
-  const apiKey = process.env.ANTHROPIC_API_KEY
-  if (!apiKey) {
-    throw new Error('ANTHROPIC_API_KEY is required to draft target and residual prompts.')
+}) {
+  const key = yield* apiKey('ANTHROPIC_API_KEY')
+  if (Option.isNone(key)) {
+    return yield* new PromptDraftError({ message: 'ANTHROPIC_API_KEY is required to draft target and residual prompts.' })
   }
 
-  const model = process.env.ASSET_PIPELINE_PROMPT_MODEL ?? 'claude-opus-4-7'
-  const parentImagePath = nodeImageFile(input.projectId, input.screenId, input.parent)
-  const imageBytes = await readFile(parentImagePath)
+  const model = yield* PromptSettings
+  const imageBytes = yield* fsTry('readFile', input.imagePath, () => readFile(input.imagePath))
 
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: 2048,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'image',
-              source: {
-                type: 'base64',
-                media_type: contentTypeForPath(parentImagePath),
-                data: imageBytes.toString('base64'),
-              },
-            },
-            { type: 'text', text: buildSplitPromptDraftPrompt(input.instruction) },
-          ],
+  const failed = (cause: unknown) => new PromptDraftError({ message: causeMessage(cause), cause })
+  const response = yield* Effect.tryPromise({
+    try: () =>
+      fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'x-api-key': Redacted.value(key.value),
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json',
         },
-      ],
-    }),
+        body: JSON.stringify({
+          model,
+          max_tokens: 2048,
+          messages: [
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'image',
+                  source: {
+                    type: 'base64',
+                    media_type: contentTypeForPath(input.imagePath),
+                    data: imageBytes.toString('base64'),
+                  },
+                },
+                { type: 'text', text: buildSplitPromptDraftPrompt(input.instruction) },
+              ],
+            },
+          ],
+        }),
+      }),
+    catch: failed,
   })
 
   if (!response.ok) {
-    const detail = await response.text().catch(() => '')
-    throw new Error(`Anthropic prompt draft call failed: ${response.status}${detail ? ` ${detail}` : ''}`)
+    const detail = yield* Effect.tryPromise({ try: () => response.text(), catch: failed }).pipe(
+      Effect.orElseSucceed(() => ''),
+    )
+    return yield* new PromptDraftError({
+      message: `Anthropic prompt draft call failed: ${response.status}${detail ? ` ${detail}` : ''}`,
+    })
   }
 
-  const payload = (await response.json()) as unknown
+  const invalid = () => new PromptDraftError({ message: 'Prompt draft model returned an invalid response.' })
+  const body = yield* Effect.tryPromise({ try: () => response.json(), catch: invalid })
+  const payload = yield* Schema.decodeUnknownEffect(PromptModelResponse)(body).pipe(Effect.mapError(invalid))
   const text = extractResponseText(payload)
-  const parsed = safeJsonParse(extractJsonObjectText(text)) as {
-    targetPrompt?: unknown
-    residualPrompt?: unknown
+  if (text === null) {
+    return yield* new PromptDraftError({ message: 'Prompt draft model response did not include output text.' })
   }
-  if (typeof parsed.targetPrompt !== 'string' || typeof parsed.residualPrompt !== 'string') {
-    throw new Error('Prompt draft model response did not include target and residual prompts.')
-  }
+  const parsed = yield* decodePromptDraftFields(extractJsonObjectText(text)).pipe(
+    Effect.mapError(
+      () => new PromptDraftError({ message: 'Prompt draft model response did not include target and residual prompts.' }),
+    ),
+  )
 
-  return {
+  const draft: SplitPromptDraft = {
     parentNodeId: input.parent.id,
     instruction: input.instruction,
     targetPrompt: parsed.targetPrompt.trim(),
@@ -897,45 +858,29 @@ async function draftSplitPromptsWithModel(input: {
     model,
     createdAt: nowIso(),
   }
-}
+  return draft
+})
 
-function extractResponseText(payload: unknown): string {
-  if (typeof payload !== 'object' || payload === null) {
-    throw new Error('Prompt draft model returned an invalid response.')
-  }
-  const content = (payload as { content?: unknown }).content
-  if (Array.isArray(content)) {
-    const text = content
-      .map((part) =>
-        typeof part === 'object' && part !== null && typeof (part as { text?: unknown }).text === 'string'
-          ? (part as { text: string }).text
-          : '',
-      )
-      .join('')
-      .trim()
+const partText = (part: typeof TextPart.Type) => (typeof part.text === 'string' ? part.text : '')
+
+/** The model's text, or null when the response has none. */
+function extractResponseText(payload: PromptModelResponse): string | null {
+  if (payload.content) {
+    const text = payload.content.map(partText).join('').trim()
     if (text) return text
   }
 
-  const maybeOutputText = (payload as { output_text?: unknown }).output_text
-  if (typeof maybeOutputText === 'string') return maybeOutputText
+  if (typeof payload.output_text === 'string') return payload.output_text
+  if (!Array.isArray(payload.output)) return null
 
-  const output = (payload as { output?: unknown }).output
-  if (!Array.isArray(output)) {
-    throw new Error('Prompt draft model response did not include output text.')
-  }
-
-  for (const item of output) {
-    if (typeof item !== 'object' || item === null) continue
-    const content = (item as { content?: unknown }).content
-    if (!Array.isArray(content)) continue
-    for (const part of content) {
-      if (typeof part !== 'object' || part === null) continue
-      const text = (part as { text?: unknown }).text
-      if (typeof text === 'string') return text
+  for (const item of payload.output) {
+    const decoded = decodeOutputItem(item)
+    if (Option.isNone(decoded)) continue
+    for (const part of decoded.value.content ?? []) {
+      if (typeof part.text === 'string') return part.text
     }
   }
-
-  throw new Error('Prompt draft model response did not include output text.')
+  return null
 }
 
 function extractJsonObjectText(text: string) {
@@ -946,14 +891,6 @@ function extractJsonObjectText(text: string) {
   const end = candidate.lastIndexOf('}')
   if (start === -1 || end === -1 || end <= start) return candidate
   return candidate.slice(start, end + 1)
-}
-
-function safeJsonParse(text: string): unknown {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return { error: { message: text } }
-  }
 }
 
 function contentTypeForPath(filePath: string) {

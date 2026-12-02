@@ -1,3 +1,6 @@
+import { Effect } from 'effect'
+import { ExtractionInvalid } from './errors'
+
 export function slugify(input: string): string {
   const slug = input
     .toLowerCase()
@@ -18,12 +21,11 @@ export function uniqueId(base: string, exists: (id: string) => boolean): string 
   return `${root}-${index}`
 }
 
-export function assertSafeId(id: string, label = 'id'): string {
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) {
-    throw new Error(`Invalid ${label}: ${id}`)
-  }
-  return id
-}
+/** Succeeds with `id` when it is a safe path segment, or fails with ExtractionInvalid. */
+export const safeId = (id: string, label = 'id'): Effect.Effect<string, ExtractionInvalid> =>
+  /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)
+    ? Effect.succeed(id)
+    : Effect.fail(new ExtractionInvalid({ message: `Invalid ${label}: ${id}` }))
 
 export function nowIso(): string {
   return new Date().toISOString()
