@@ -44,6 +44,8 @@ const api = (): Plugin => ({
 
 export default defineConfig({
   root: here,
+  // EFFECT_UI_DEVTOOLS_SERVER reaches the dev build as import.meta.env (see ui/main.ts).
+  envPrefix: ['VITE_', 'EFFECT_UI_'],
   plugins: [tailwindcss(), api()],
   resolve: {
     alias: [{ find: /^@\//, replacement: `${resolve(here, 'app/_engine')}/` }],
