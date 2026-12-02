@@ -62,7 +62,7 @@ const container = (scene: SceneJson, parentPath: string): Array<unknown> | null 
 }
 
 /** Merges `patch` into `target`: nested objects merge, everything else replaces. */
-export const deepMerge = (target: unknown, patch: Json): unknown => {
+const deepMerge = (target: unknown, patch: Json): unknown => {
   if (!isRecord(target)) return patch
   const out: Json = { ...target }
   for (const [key, value] of Object.entries(patch)) {
@@ -202,4 +202,3 @@ export const childPath = (parentPath: string, index: number): string => (parentP
 
 export const isPathLocked = (scene: SceneJson, path: string): boolean => resolveLayer(scene, path)?.locked === true
 
-export const layerName = (layer: Json): string => (typeof layer.name === 'string' ? layer.name : String(layer.id))

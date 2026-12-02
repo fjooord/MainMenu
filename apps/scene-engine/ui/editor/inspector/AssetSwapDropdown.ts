@@ -10,7 +10,7 @@ import { AsyncResult } from 'effect/reactivity'
 import { AssetType } from '@/types/scene'
 import { GetAssetLibrary } from '../queries/GetAssetLibrary'
 
-export const AssetSwapDropdownProps = Schema.Struct({ assetId: Schema.String, assetType: AssetType, projectId: Schema.NullOr(Schema.String) })
+const AssetSwapDropdownProps = Schema.Struct({ assetId: Schema.String, assetType: AssetType, projectId: Schema.NullOr(Schema.String) })
 
 export const AssetSwapDropdownMessage = UiSchema.TaggedEnum({ PickedOption: { assetId: Schema.String } })
 

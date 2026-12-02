@@ -84,7 +84,7 @@ export const DEFAULT_MENU_THEMING: MenuTheming = {
   markerInnerPulseSpeed: 4.2,
 }
 
-export const STACK_LAYOUT_IDS = ['left-stack-5', 'left-stack-4', 'left-stack-3'] as const
+const STACK_LAYOUT_IDS = ['left-stack-5', 'left-stack-4', 'left-stack-3'] as const
 
 export const DEFAULT_LAYOUTS: Record<string, MenuLayout> = {
   'left-stack-5': {
@@ -133,7 +133,7 @@ export const DEFAULT_LAYOUTS: Record<string, MenuLayout> = {
   },
 }
 
-export const LAYOUT_OPTIONS = [
+const LAYOUT_OPTIONS = [
   { value: 'left-stack-5', label: 'Five Stack' },
   { value: 'left-stack-4', label: 'Four Stack' },
   { value: 'left-stack-3', label: 'Three Stack' },
@@ -257,7 +257,7 @@ export const BUTTON_CLASS = 'bg-[#222] text-gray-300 border border-[#333] px-2 p
 
 export type MenuTheme = Record<string, string | undefined>
 export type MenuTheming = Record<string, string | number | undefined>
-export type LayoutItemProps = Record<string, string | number | boolean | undefined>
+type LayoutItemProps = Record<string, string | number | boolean | undefined>
 
 export interface MenuLayout {
   label?: string | undefined
@@ -343,13 +343,13 @@ export function cleanNumber(value: unknown, fallback: number): number {
   return Number.isFinite(next) ? next : fallback
 }
 
-export function cleanNumberArray(value: unknown, fallback: number[] = []): number[] {
+function cleanNumberArray(value: unknown, fallback: number[] = []): number[] {
   return Array.isArray(value)
     ? value.map((entry) => Number(entry)).filter((entry) => Number.isFinite(entry))
     : [...fallback]
 }
 
-export function cleanRowWidth(value: unknown, fallback = 760): number {
+function cleanRowWidth(value: unknown, fallback = 760): number {
   if (Array.isArray(value)) {
     const widths = value.map((entry) => Number(entry)).filter((entry) => Number.isFinite(entry) && entry > 0)
     if (widths.length) return Math.max(...widths)
@@ -375,7 +375,7 @@ export function uniqueId(base: string, taken: Iterable<string>): string {
   return `${root}-${index}`
 }
 
-export function normalizeItem(item: unknown, index: number): MenuItem {
+function normalizeItem(item: unknown, index: number): MenuItem {
   const source = isRecord(item) ? item : {}
   const label = cleanString(source.label, `Item ${index + 1}`)
   const preview = isRecord(source.preview) ? (source.preview as MenuPreview) : { type: 'rows', rows: [] }
@@ -436,7 +436,7 @@ export function normalizeLayout(layout: unknown, id: string): MenuLayout {
   return normalized
 }
 
-export function normalizeLayouts(input: unknown): Record<string, MenuLayout> {
+function normalizeLayouts(input: unknown): Record<string, MenuLayout> {
   const source = isRecord(input) ? input : {}
   const ids = new Set(STACK_LAYOUT_IDS)
   return Object.fromEntries(
@@ -520,7 +520,7 @@ export function previewImageSource(preview: MenuPreview | undefined): string {
   return cleanString(content.src, cleanString(content.image, cleanString(content.asset)))
 }
 
-export function previewLayoutDefaults(preview: MenuPreview | undefined): { [K in Exclude<keyof PreviewLayout, 'fit'>]-?: number } & { fit: string } {
+function previewLayoutDefaults(preview: MenuPreview | undefined): { [K in Exclude<keyof PreviewLayout, 'fit'>]-?: number } & { fit: string } {
   const type = preview?.type ?? 'empty'
   if (type === 'image') {
     return { x: 990, y: 360, width: 278, height: 238, scale: 1, scaleX: 1, scaleY: 1, rotation: 0, originX: 0.5, originY: 0.5, opacity: 0.92, fit: 'contain' }

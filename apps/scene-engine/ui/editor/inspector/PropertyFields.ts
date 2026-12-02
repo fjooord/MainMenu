@@ -31,7 +31,7 @@ const optionLabel = (option: SelectOption) => (typeof option === 'string' ? opti
  * row it sits in, and reports Escape or a press outside the popover and the
  * anchor.
  */
-export const PlaceDescription = Mount.makeStream('PlaceDescription', { args: { id: Schema.String } }, (popover: HTMLElement) =>
+const PlaceDescription = Mount.makeStream('PlaceDescription', { args: { id: Schema.String } }, (popover: HTMLElement) =>
   Stream.callback<void>(
     Effect.fnUntraced(function* (queue) {
       const anchor = popover.parentElement?.querySelector('button') ?? null

@@ -61,10 +61,10 @@ import {
 } from '../domain/menu-config'
 import { GetMenuConfig } from '../queries/GetMenuConfig'
 
-export const MainMenuConfigEditorProps = Schema.Struct({ path: Schema.String, properties: Schema.Record(Schema.String, Schema.Unknown) })
+const MainMenuConfigEditorProps = Schema.Struct({ path: Schema.String, properties: Schema.Record(Schema.String, Schema.Unknown) })
 type Props = typeof MainMenuConfigEditorProps.Type
 
-export const MainMenuConfigEditorModel = Schema.Struct({
+const MainMenuConfigEditorModel = Schema.Struct({
   selectedMenu: Schema.String,
   selectedItemIndex: Schema.Number,
   selectedTheme: Schema.String,

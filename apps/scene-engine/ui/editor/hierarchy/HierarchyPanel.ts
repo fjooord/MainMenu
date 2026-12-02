@@ -27,15 +27,15 @@ const PANE_OPTIONS: ReadonlyArray<{ readonly id: PaneSize; readonly label: strin
 const DropRegion = Schema.Literals(['before', 'after', 'into'])
 type DropRegion = typeof DropRegion.Type
 
-export const HierarchyPanelProps = Schema.Struct({ projectId: Schema.NullOr(Schema.String), sceneId: Schema.String })
+const HierarchyPanelProps = Schema.Struct({ projectId: Schema.NullOr(Schema.String), sceneId: Schema.String })
 
-export const HierarchyPanelModel = Schema.Struct({
+const HierarchyPanelModel = Schema.Struct({
   collapsed: Schema.Array(Schema.String),
   dropIndicator: Schema.NullOr(Schema.Struct({ path: Schema.String, region: DropRegion })),
   addTarget: Schema.NullOr(Schema.Struct({ parentPath: Schema.String, insertIndex: Schema.Number })),
   paneSize: PaneSize,
 })
-export type HierarchyPanelModel = typeof HierarchyPanelModel.Type
+type HierarchyPanelModel = typeof HierarchyPanelModel.Type
 
 export const HierarchyPanelMessage = UiSchema.TaggedEnum({
   ClickedPaneSize: { size: PaneSize },

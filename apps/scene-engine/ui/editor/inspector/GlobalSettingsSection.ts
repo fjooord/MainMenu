@@ -20,7 +20,7 @@ const colorInputValue = (color: string) => (color.length === 4 ? `#${color[1]}${
 const Group = Schema.Literals(['post', 'grain', 'vignette'])
 type Group = typeof Group.Type
 
-export const GlobalSettingsSectionModel = Schema.Struct({
+const GlobalSettingsSectionModel = Schema.Struct({
   closed: Schema.Array(Group),
   /** The vignette color as typed, until it is a color or the field loses focus. */
   colorDraft: Schema.NullOr(Schema.String),

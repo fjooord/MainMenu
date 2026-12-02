@@ -30,12 +30,12 @@ import { DesktopBridge } from './services/DesktopBridge'
 import { EditorApi } from './services/EditorApi'
 
 /** A component's `properties` export: plain data the editor shows as inspector fields. */
-export const PropertySchemaDoc = Schema.declare(
+const PropertySchemaDoc = Schema.declare(
   (value: unknown): value is PropertySchema => typeof value === 'object' && value !== null && 'sections' in value && Array.isArray(value.sections),
   { identifier: 'PropertySchemaDoc' },
 )
 
-export const EditorProviderProps = Schema.Struct({ projectId: Schema.NullOr(Schema.String), sceneId: Schema.String })
+const EditorProviderProps = Schema.Struct({ projectId: Schema.NullOr(Schema.String), sceneId: Schema.String })
 
 export const EditorProviderModel = Schema.Struct({
   /** Loading until the scene arrives; the error text when it failed. */
@@ -110,7 +110,7 @@ export class LoadComponentSchema extends Command.Service<LoadComponentSchema>()(
 }
 
 /** Writes the scene to its file. A failure shows an alert, as the old editor did. */
-export class SaveScene extends Command.Service<SaveScene>()('scene-engine/editor/SaveScene', {
+class SaveScene extends Command.Service<SaveScene>()('scene-engine/editor/SaveScene', {
   args: { projectId: Schema.NullOr(Schema.String), sceneId: Schema.String, scene: SceneDoc },
   success: EditorProviderMessage,
 }) {
@@ -149,7 +149,7 @@ export class ExportProject extends Command.Service<ExportProject>()('scene-engin
 }
 
 /** Deploys the saved project after the user confirms. A failure shows an alert. */
-export class DeployProject extends Command.Service<DeployProject>()('scene-engine/editor/DeployProject', {
+class DeployProject extends Command.Service<DeployProject>()('scene-engine/editor/DeployProject', {
   args: { projectId: Schema.NullOr(Schema.String) },
   success: Component.Noop,
 }) {
@@ -169,7 +169,7 @@ export class DeployProject extends Command.Service<DeployProject>()('scene-engin
  * Writes the project's post-processing settings 400 ms after the last change:
  * a newer change cuts the wait. A failure is logged, as the old editor did.
  */
-export class SavePostProcessing extends Command.Service<SavePostProcessing>()('scene-engine/editor/SavePostProcessing', {
+class SavePostProcessing extends Command.Service<SavePostProcessing>()('scene-engine/editor/SavePostProcessing', {
   args: { projectId: Schema.String, settings: PostProcessingSettings },
   mode: 'switch',
 }) {
@@ -189,7 +189,7 @@ export class SavePostProcessing extends Command.Service<SavePostProcessing>()('s
  * Leaves the editor for `href`. With unsaved changes it asks first: save and
  * leave, leave without saving, or stay.
  */
-export class LeaveEditor extends Command.Service<LeaveEditor>()('scene-engine/editor/LeaveEditor', {
+class LeaveEditor extends Command.Service<LeaveEditor>()('scene-engine/editor/LeaveEditor', {
   args: { href: Schema.String, projectId: Schema.NullOr(Schema.String), sceneId: Schema.String, scene: Schema.NullOr(SceneDoc), dirty: Schema.Boolean },
   success: Component.Noop,
 }) {

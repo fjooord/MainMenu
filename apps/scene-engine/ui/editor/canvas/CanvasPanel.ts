@@ -31,7 +31,7 @@ const NUDGE_SHIFT_STEP = 5
 const Box = Schema.Struct({ left: Schema.Number, top: Schema.Number, width: Schema.Number, height: Schema.Number })
 type Box = typeof Box.Type
 
-export const CanvasPanelModel = Schema.Struct({
+const CanvasPanelModel = Schema.Struct({
   frame: Schema.NullOr(Schema.Struct({ width: Schema.Number, height: Schema.Number })),
   box: Schema.NullOr(Box),
   /** Where the last click on the stage was, so a second click there selects one level deeper. */
@@ -81,7 +81,7 @@ const decodeHandle = Schema.decodeUnknownOption(HandleId)
  * the old hooks did: an arrow key in a field (a slider included) is the
  * field's, which the document key payload cannot tell.
  */
-export const TrackStage = Mount.makeStream(
+const TrackStage = Mount.makeStream(
   'TrackStage',
   { args: { scene: SceneDoc, postProcessing: Schema.optional(PostProcessingSettings), selectedPath: Schema.NullOr(Schema.String) } },
   (stage: HTMLDivElement, initial, changes) =>

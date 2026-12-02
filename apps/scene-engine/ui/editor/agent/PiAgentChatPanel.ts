@@ -13,9 +13,9 @@ import { AgentContext, AgentState, contextFromSelection, initialAgentState, isBu
 import { EditorProviderNoDeps } from '../EditorProvider'
 import { DesktopBridge } from '../services/DesktopBridge'
 
-export const PiAgentChatPanelProps = Schema.Struct({ projectId: Schema.NullOr(Schema.String), sceneId: Schema.String })
+const PiAgentChatPanelProps = Schema.Struct({ projectId: Schema.NullOr(Schema.String), sceneId: Schema.String })
 
-export const PiAgentChatPanelModel = Schema.Struct({
+const PiAgentChatPanelModel = Schema.Struct({
   agent: AgentState,
   thinkingLevel: ThinkingLevel,
   draft: Schema.String,
@@ -90,7 +90,7 @@ export class AbortAgent extends Command.Service<AbortAgent>()('scene-engine/edit
 }
 
 /** Clears the agent's session and messages. */
-export class ResetAgent extends Command.Service<ResetAgent>()('scene-engine/editor/ResetAgent', { success: PiAgentChatPanelMessage }) {
+class ResetAgent extends Command.Service<ResetAgent>()('scene-engine/editor/ResetAgent', { success: PiAgentChatPanelMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const bridge = yield* DesktopBridge
@@ -106,7 +106,7 @@ export class ResetAgent extends Command.Service<ResetAgent>()('scene-engine/edit
 }
 
 /** Keeps the message list scrolled to its end when a message or the status changes. */
-export const ScrollToEnd = Mount.make(
+const ScrollToEnd = Mount.make(
   'ScrollToEnd',
   { args: { count: Schema.Number, status: Schema.String } },
   (node: HTMLElement, _args, changes) =>

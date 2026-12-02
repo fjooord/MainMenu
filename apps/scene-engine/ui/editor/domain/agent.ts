@@ -22,7 +22,7 @@ export type ThinkingLevel = typeof ThinkingLevel.Type
 export const AgentRole = Schema.Literals(['user', 'assistant', 'tool', 'system', 'error'])
 export type AgentRole = typeof AgentRole.Type
 
-export const AgentMessage = Schema.Struct({
+const AgentMessage = Schema.Struct({
   id: Schema.String,
   role: AgentRole,
   text: Schema.String,

@@ -58,7 +58,7 @@ class AspectRatioUnavailable extends Schema.TaggedError<AspectRatioUnavailable>(
 const ratioCache = new Map<string, Promise<number | null>>()
 
 /** Resolves the aspect ratio of the layer's asset, again whenever the asset changes. */
-export const ResolveAspectRatio = Mount.makeStream('ResolveAspectRatio', { args: { source: AspectSource } }, (_node: HTMLElement, _args, changes) => {
+const ResolveAspectRatio = Mount.makeStream('ResolveAspectRatio', { args: { source: AspectSource } }, (_node: HTMLElement, _args, changes) => {
     const measuredRatio = (layerId: string | null): number | null => {
       if (!layerId) return null
       const element = document.querySelector<HTMLElement>(`[data-layer-id="${CSS.escape(layerId)}"]`)
@@ -128,9 +128,9 @@ export const ResolveAspectRatio = Mount.makeStream('ResolveAspectRatio', { args:
 // The component
 // ---------------------------------------------------------------------------
 
-export const LayerFormProps = Schema.Struct({ path: Schema.String })
+const LayerFormProps = Schema.Struct({ path: Schema.String })
 
-export const LayerFormModel = Schema.Struct({
+const LayerFormModel = Schema.Struct({
   draftName: Schema.NullOr(Schema.String),
   sectionOpen: Schema.Record(Schema.String, Schema.Boolean),
   openDescription: Schema.NullOr(Schema.String),

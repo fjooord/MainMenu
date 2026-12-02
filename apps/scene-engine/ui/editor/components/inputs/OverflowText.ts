@@ -12,7 +12,7 @@ const TIP_CLASS =
   'pointer-events-none absolute left-0 top-full z-50 mt-1 hidden max-w-[260px] rounded-sm border border-[#3a3a3a] bg-[#111] px-2 py-1 text-[11px] leading-tight text-gray-200 shadow-lg group-hover:block group-focus-within:block'
 
 /** Adds the tooltip after the text while the text overflows, and measures again on resize, hover and focus. */
-export const ShowOverflowTip = Mount.make('ShowOverflowTip', { args: { text: Schema.String } }, (wrapper: HTMLElement, { text }, changes) =>
+const ShowOverflowTip = Mount.make('ShowOverflowTip', { args: { text: Schema.String } }, (wrapper: HTMLElement, { text }, changes) =>
   Effect.gen(function* () {
     let current = text
     let tip: HTMLSpanElement | null = null

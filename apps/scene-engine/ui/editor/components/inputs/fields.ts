@@ -9,7 +9,7 @@ import type { Html } from '@effect/ui/html'
 import { ANCHOR_OPTIONS, BLEND_MODES, CLIP_OPTIONS, FIT_OPTIONS } from '@/lib/inspector-config'
 import { OverflowText } from './OverflowText'
 
-export const SELECT_CLASS =
+const SELECT_CLASS =
   'w-full bg-[#222] border border-[#333] text-gray-300 text-[11px] font-mono px-1 py-[3px] rounded-sm focus:border-[#4a8fc2] focus:outline-none'
 
 /** A label on the left and a control on the right. */
@@ -73,7 +73,7 @@ export const RangedInput = <M>(
 }
 
 /** A select of plain string options, each its own label. */
-export const OptionSelect = <M>(
+const OptionSelect = <M>(
   h: Html.H<M>,
   options: { readonly value: string; readonly options: ReadonlyArray<string>; readonly onChange: (value: string) => M; readonly className?: string },
 ) =>

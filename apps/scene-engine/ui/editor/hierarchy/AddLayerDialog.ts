@@ -18,8 +18,8 @@ import {
 import { EditorProviderNoDeps } from '../EditorProvider'
 import { LayerDoc } from '../domain/scene-ops'
 
-export const AddLayerDialogProps = Schema.Struct({ parentPath: Schema.String })
-export const AddLayerDialogModel = Schema.Struct({ selectedType: Schema.NullOr(AddableObjectType) })
+const AddLayerDialogProps = Schema.Struct({ parentPath: Schema.String })
+const AddLayerDialogModel = Schema.Struct({ selectedType: Schema.NullOr(AddableObjectType) })
 
 export const AddLayerDialogMessage = UiSchema.TaggedEnum({
   ClickedType: { type: AddableObjectType },

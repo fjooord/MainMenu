@@ -18,7 +18,7 @@ const Tab = Schema.Literals(['scene', 'global'])
 type Tab = typeof Tab.Type
 const TABS: ReadonlyArray<Tab> = ['scene', 'global']
 
-export const InspectorPanelModel = Schema.Struct({ tab: Tab, sceneSettingsOpen: Schema.Boolean })
+const InspectorPanelModel = Schema.Struct({ tab: Tab, sceneSettingsOpen: Schema.Boolean })
 
 export const InspectorPanelMessage = UiSchema.TaggedEnum({
   ClickedTab: { tab: Tab },

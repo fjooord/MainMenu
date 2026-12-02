@@ -19,7 +19,7 @@ const STAGE_W = 1440
 const STAGE_H = 1080
 
 /** Loads the project's registry, draws the scene with its runtime, and keeps the stage fitted to the window. Reports each scene the runtime opens. */
-export const RenderPreview = Mount.makeStream(
+const RenderPreview = Mount.makeStream(
   'RenderPreview',
   { args: { scene: SceneDoc, projectId: Schema.NullOr(Schema.String), postProcessing: Schema.optional(PostProcessingSettings) } },
   (stage: HTMLDivElement, { scene, projectId, postProcessing }) =>
@@ -60,7 +60,7 @@ export const RenderPreview = Mount.makeStream(
     ),
 )
 
-export const ScenePageProps = Schema.Struct({ id: Schema.String, projectId: Schema.NullOr(Schema.String), returnTo: Schema.NullOr(Schema.String) })
+const ScenePageProps = Schema.Struct({ id: Schema.String, projectId: Schema.NullOr(Schema.String), returnTo: Schema.NullOr(Schema.String) })
 type ScenePageProps = typeof ScenePageProps.Type
 
 export const ScenePageMessage = UiSchema.TaggedEnum({

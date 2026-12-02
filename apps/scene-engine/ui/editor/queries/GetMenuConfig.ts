@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 import { resolveRuntimeUrl } from '@/renderer/runtime-url'
 
 /** The menu config file could not be read. */
-export class MenuConfigUnavailable extends Schema.TaggedError<MenuConfigUnavailable>()('MenuConfigUnavailable', { message: Schema.String }) {}
+class MenuConfigUnavailable extends Schema.TaggedError<MenuConfigUnavailable>()('MenuConfigUnavailable', { message: Schema.String }) {}
 
 /** A main-menu-system config file, as JSON. The editor reads its shape itself. */
 export class GetMenuConfig extends Query.Service<GetMenuConfig>()('scene-engine/editor/GetMenuConfig', {

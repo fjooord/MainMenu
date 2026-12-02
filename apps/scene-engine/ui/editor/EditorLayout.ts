@@ -20,7 +20,7 @@ import { InspectorPanel } from './inspector/InspectorPanel'
  * router hears the click. Element and document events carry no target, so
  * this is a mount.
  */
-export const GuardUnsavedChanges = Mount.makeStream('GuardUnsavedChanges', { args: { dirty: Schema.Boolean } }, (_node: HTMLElement, args, changes) =>
+const GuardUnsavedChanges = Mount.makeStream('GuardUnsavedChanges', { args: { dirty: Schema.Boolean } }, (_node: HTMLElement, args, changes) =>
   Stream.callback<string>(
     Effect.fnUntraced(function* (queue) {
       let dirty = args.dirty
@@ -63,7 +63,7 @@ export const GuardUnsavedChanges = Mount.makeStream('GuardUnsavedChanges', { arg
   ),
 )
 
-export const EditorLayoutProps = Schema.Struct({ projectId: Schema.NullOr(Schema.String), sceneId: Schema.String })
+const EditorLayoutProps = Schema.Struct({ projectId: Schema.NullOr(Schema.String), sceneId: Schema.String })
 
 export const EditorLayoutMessage = UiSchema.TaggedEnum({
   ClickedLinkWithUnsavedChanges: { href: Schema.String },

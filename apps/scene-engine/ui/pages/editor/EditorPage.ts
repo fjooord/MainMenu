@@ -8,9 +8,9 @@ import { Schema } from 'effect'
 import { EditorLayout } from '../../editor/EditorLayout'
 import { EditorProviderLayer, EditorProviderNoDeps } from '../../editor/EditorProvider'
 
-export const EditorPageProps = Schema.Struct({ projectId: Schema.NullOr(Schema.String), sceneId: Schema.String })
+const EditorPageProps = Schema.Struct({ projectId: Schema.NullOr(Schema.String), sceneId: Schema.String })
 
-export const EditorPageNoDeps = Html.component({
+const EditorPageNoDeps = Html.component({
   name: 'EditorPage',
   props: EditorPageProps,
   model: Schema.Null,
