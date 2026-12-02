@@ -8,11 +8,11 @@ export const DEFAULT_START_PATH = '/editor?project=codecaine&scene=title'
 export const DEV_RENDERER_URL = 'http://localhost:3000'
 
 export interface MainEnvShape {
-  /** MAIN_MENU_START_PATH: the window's first path on the Next server. */
+  /** MAIN_MENU_START_PATH: the window's first path on the app server. */
   readonly startPath: string
   /** MAIN_MENU_RENDERER_URL: a full renderer URL for development. It beats the dev server URL. */
   readonly rendererUrl: string | null
-  /** MAIN_MENU_DEV_SERVER_URL: the Next dev server origin for development. */
+  /** MAIN_MENU_DEV_SERVER_URL: the Vite dev server origin for development. */
   readonly devServerUrl: string
   /** PI_CODING_AGENT_DIR: the Pi auth profile folder. */
   readonly piCodingAgentDir: string | null

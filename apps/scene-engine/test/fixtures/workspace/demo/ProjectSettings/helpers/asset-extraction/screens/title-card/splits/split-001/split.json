@@ -1,0 +1,14 @@
+{
+  "id": "split-001",
+  "projectId": "demo",
+  "screenId": "title-card",
+  "parentNodeId": "root",
+  "instruction": "extract the yellow menu button group",
+  "targetNodeId": "split-001-target",
+  "residualNodeId": "split-001-residual",
+  "status": "pending_model",
+  "targetPrompt": "Keep only the yellow menu button group on a transparent background.",
+  "residualPrompt": "Remove the yellow menu button group and fill the background behind it.",
+  "createdAt": "2026-11-30T12:00:00.000Z",
+  "updatedAt": "2026-11-30T12:00:00.000Z"
+}

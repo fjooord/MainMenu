@@ -12,5 +12,5 @@
     "types": ["node", "electron"]
   },
   "include": ["main/**/*.mts", "preload/**/*.ts", "types/**/*.ts"],
-  "exclude": ["dist", "dist-next", "node_modules", "**/*.test.mts"]
+  "exclude": ["dist", "dist-web", "node_modules", "**/*.test.mts"]
 }

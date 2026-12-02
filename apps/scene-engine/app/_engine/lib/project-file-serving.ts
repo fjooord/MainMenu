@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
-import { NextResponse } from 'next/server'
 import { resolveProjectPaths, safeResolveChild, type ProjectPaths } from '@/lib/project-paths'
 import { Effect, Schema } from "effect"
 import { fsTry, notFound } from '@/server/errors'
@@ -89,9 +88,9 @@ export const projectFileResponse = Effect.fn('projectFileResponse')(function* (
 
   if (isTextFile(absPath)) {
     const text = yield* fsTry('read', absPath, () => readFile(absPath, 'utf-8'))
-    return new NextResponse(rewriteProjectLogicalReferences(text, projectId), { headers })
+    return new Response(rewriteProjectLogicalReferences(text, projectId), { headers })
   }
 
   const bytes = yield* fsTry('read', absPath, () => readFile(absPath))
-  return new NextResponse(new Uint8Array(bytes), { headers })
+  return new Response(new Uint8Array(bytes), { headers })
 })

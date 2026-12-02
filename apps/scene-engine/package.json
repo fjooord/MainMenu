@@ -7,32 +7,34 @@
   "license": "MIT",
   "main": "desktop/dist/main/index.mjs",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "vite",
+    "build": "vite build",
+    "start": "bun --bun server/main.ts",
     "desktop:compile": "tsc -p desktop/tsconfig.json",
     "desktop:dev": "node desktop/scripts/dev.mjs",
-    "desktop:build:next": "node desktop/scripts/run-with-compatible-node.mjs node_modules/next/dist/bin/next build && node desktop/scripts/run-with-compatible-node.mjs desktop/scripts/prepare-next-runtime.mjs",
-    "desktop:pack:mac": "npm run desktop:compile && npm run desktop:build:next && electron-builder --mac dir"
+    "desktop:pack:mac": "npm run desktop:compile && npm run desktop:build:web && electron-builder --mac dir",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p ui/tsconfig.json --noEmit",
+    "mirror": "gh release download effect-ui-9a74c82 -R Codecaine-AI/stack-port -D .mirror --skip-existing && sha256sum -c mirror.sha256",
+    "desktop:build:web": "node desktop/scripts/run-with-compatible-node.mjs node_modules/vite/bin/vite.js build && node desktop/scripts/run-with-compatible-node.mjs node_modules/vite/bin/vite.js build -c vite.server.config.mts && node desktop/scripts/run-with-compatible-node.mjs desktop/scripts/prepare-web-runtime.mjs",
+    "test": "bun test ui test desktop"
   },
   "dependencies": {
+    "@effect/ui": "file:.mirror/effect-ui-0.0.0-9a74c82.tgz",
     "@mariozechner/pi-coding-agent": "^0.73.1",
     "effect": "4.1.6",
-    "jszip": "^3.10.1",
-    "next": "^15.3.1",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "zustand": "^5.0.5"
+    "jszip": "^3.10.1"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4.1.4",
+    "@effect/ui-devtools": "file:.mirror/effect-ui-devtools-0.0.0-9a74c82.tgz",
+    "@effect/ui-kit": "file:.mirror/effect-ui-kit-0.0.0-9a74c82.tgz",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.14.1",
-    "@types/react": "^19.1.2",
-    "@types/react-dom": "^19.1.2",
     "electron": "^30.5.1",
     "electron-builder": "^26.0.12",
+    "playwright": "1.64.1",
     "tailwindcss": "^4.1.4",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "vite": "8.3.6"
   },
   "build": {
     "appId": "com.codecaine.main-menu",
@@ -46,8 +48,8 @@
     ],
     "extraResources": [
       {
-        "from": "desktop/dist-next",
-        "to": "next-runtime",
+        "from": "desktop/dist-web",
+        "to": "web-runtime",
         "filter": [
           "**/*"
         ]
@@ -62,5 +64,9 @@
         "dir"
       ]
     }
+  },
+  "overrides": {
+    "@effect/ui": "file:.mirror/effect-ui-0.0.0-9a74c82.tgz",
+    "@effect/ui-kit": "file:.mirror/effect-ui-kit-0.0.0-9a74c82.tgz"
   }
 }

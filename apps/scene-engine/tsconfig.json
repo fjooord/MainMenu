@@ -7,7 +7,7 @@
     }
   },
   "include": [
-    "app/api/**/*.ts",
+    "server/**/*.ts",
     "app/_engine/server/**/*.ts",
     "app/_engine/lib/**/*.ts",
     "app/_engine/features/**/*.ts",

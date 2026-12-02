@@ -1,7 +1,8 @@
 /**
- * Where the window's renderer comes from. A packaged app copies its Next
- * runtime into userData, starts `server.js` on a free port and waits for it.
- * Development points at the Next dev server.
+ * Where the window's renderer comes from. A packaged app copies its runtime
+ * (server.mjs and the built single-page app in web/) into userData, starts
+ * `server.mjs` on a free port and waits for it. Development points at the
+ * Vite dev server, which serves the app and the API.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createServer } from 'node:net'
@@ -24,7 +25,7 @@ export class RuntimeStartFailed extends Data.TaggedError('RuntimeStartFailed')<{
   readonly cause: unknown
 }> {}
 
-/** The local Next server did not answer in time. */
+/** The local app server did not answer in time. */
 export class ServerStartTimeout extends Data.TaggedError('ServerStartTimeout')<{
   readonly url: string
   readonly message: string
@@ -77,7 +78,7 @@ export const waitForServer = (url: string, timeout: Duration.Input = Duration.se
     Effect.timeoutOrElse({
       duration: timeout,
       orElse: () =>
-        Effect.fail(new ServerStartTimeout({ url, message: `Timed out waiting for local Next server at ${url}` })),
+        Effect.fail(new ServerStartTimeout({ url, message: `Timed out waiting for the local app server at ${url}` })),
     }),
     Effect.asVoid,
   )
@@ -113,7 +114,7 @@ export interface PackagedPaths {
   readonly userData: string
   readonly version: string
   readonly execPath: string
-  /** The parent's environment, which the Next server inherits. */
+  /** The parent's environment, which the app server inherits. */
   readonly parentEnv: NodeJS.ProcessEnv
 }
 
@@ -121,13 +122,13 @@ export const createPackagedRuntime = Effect.fn('createPackagedRuntime')(function
   env: MainEnvShape,
   paths: PackagedPaths,
 ) {
-  const resourcesRuntime = path.join(paths.resourcesPath, 'next-runtime')
+  const resourcesRuntime = path.join(paths.resourcesPath, 'web-runtime')
   const sourceRuntime = path.join(resourcesRuntime, 'runtime')
   const seedRoot = path.join(resourcesRuntime, 'seed')
   const runtimeRoot = path.join(paths.userData, 'runtime')
   const runtimeDir = path.join(runtimeRoot, paths.version)
   const workspacePath = path.join(paths.userData, 'workspace')
-  const logPath = path.join(paths.userData, 'next-server.log')
+  const logPath = path.join(paths.userData, 'app-server.log')
 
   yield* fsStep('clear the old runtime', () => fs.rm(runtimeDir, { recursive: true, force: true }))
   yield* fsStep('create the runtime folder', () => fs.mkdir(runtimeRoot, { recursive: true }))
@@ -138,14 +139,14 @@ export const createPackagedRuntime = Effect.fn('createPackagedRuntime')(function
     path.join(workspacePath, 'workspace.catalog.example.json'),
   )
   yield* fsStep('start the server log', () =>
-    fs.writeFile(logPath, `[${new Date().toISOString()}] Starting Main Menu Next server\n`, 'utf-8'),
+    fs.writeFile(logPath, `[${new Date().toISOString()}] Starting the Main Menu app server\n`, 'utf-8'),
   )
 
   const port = yield* getFreePort
   const origin = `http://127.0.0.1:${port}`
   const child = yield* Effect.try({
     try: () =>
-      spawn(paths.execPath, ['server.js'], {
+      spawn(paths.execPath, ['server.mjs'], {
         cwd: runtimeDir,
         env: {
           ...paths.parentEnv,
@@ -157,7 +158,7 @@ export const createPackagedRuntime = Effect.fn('createPackagedRuntime')(function
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       }),
-    catch: (cause) => new RuntimeStartFailed({ step: 'spawn the Next server', message: String(cause), cause }),
+    catch: (cause) => new RuntimeStartFailed({ step: 'spawn the app server', message: String(cause), cause }),
   })
 
   child.stdout.on('data', (chunk: Buffer) => appendServerLog(logPath, '[stdout]', chunk))

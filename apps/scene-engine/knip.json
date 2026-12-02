@@ -1,0 +1,29 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "ui/main.ts",
+    "server/main.ts",
+    "desktop/main/index.mts",
+    "desktop/preload/index.ts",
+    "desktop/scripts/*.mjs",
+    "vite.server.config.mts",
+    "ui/**/*.test.ts",
+    "test/**/*.test.ts",
+    "desktop/test/**/*.test.mts"
+  ],
+  "project": [
+    "ui/**/*.ts",
+    "server/**/*.ts",
+    "app/_engine/**/*.{ts,js}",
+    "desktop/**/*.{ts,mts}"
+  ],
+  "ignoreBinaries": [
+    "gh",
+    "sha256sum",
+    "electron-builder"
+  ],
+  "ignoreDependencies": [
+    "tailwindcss",
+    "@effect/language-service"
+  ]
+}
