@@ -1,39 +1,36 @@
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { Effect } from 'effect'
 import { NextResponse } from 'next/server'
-import { discoverProjectFontAssets } from '@/lib/font-discovery'
+import { discoverProjectFontAssetsEffect } from '@/lib/font-discovery'
 import { resolveProjectPaths } from '@/lib/project-paths'
+import { fsTry, notFound, routeParams } from '@/server/errors'
+import { runRoute } from '@/server/runtime'
 
-export async function GET(
-  _req: Request,
-  { params }: { params: Promise<{ projectId: string; registry: string }> },
-) {
-  const { projectId, registry } = await params
-  const paths = resolveProjectPaths(projectId)
-  if (!paths) {
-    return NextResponse.json({ error: 'Project not found' }, { status: 404 })
-  }
+export function GET(_req: Request, { params }: { params: Promise<{ projectId: string; registry: string }> }) {
+  return runRoute(
+    Effect.gen(function* () {
+      const { projectId, registry } = yield* routeParams(params)
+      const paths = resolveProjectPaths(projectId)
+      if (!paths) return yield* notFound('Project not found')
 
-  if (registry === 'fonts') {
-    return NextResponse.json(await discoverProjectFontAssets(projectId, { urlMode: 'logical' }))
-  }
+      if (registry === 'fonts') {
+        return NextResponse.json(yield* discoverProjectFontAssetsEffect(projectId, { urlMode: 'logical' }))
+      }
 
-  const file = registry === 'assets'
-    ? paths.assetRegistryFile
-    : registry === 'modules'
-      ? paths.moduleRegistryFile
-      : null
-  if (!file) {
-    return NextResponse.json({ error: 'Unknown registry' }, { status: 404 })
-  }
-  if (!existsSync(file)) {
-    return NextResponse.json({})
-  }
+      const file =
+        registry === 'assets' ? paths.assetRegistryFile : registry === 'modules' ? paths.moduleRegistryFile : null
+      if (!file) return yield* notFound('Unknown registry')
+      if (!existsSync(file)) return NextResponse.json({})
 
-  return new NextResponse(await readFile(file, 'utf-8'), {
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-    },
-  })
+      // The registry is sent as it is on disk; the editor decodes it.
+      const text = yield* fsTry('read', file, () => readFile(file, 'utf-8'))
+      return new NextResponse(text, {
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+        },
+      })
+    }),
+  )
 }

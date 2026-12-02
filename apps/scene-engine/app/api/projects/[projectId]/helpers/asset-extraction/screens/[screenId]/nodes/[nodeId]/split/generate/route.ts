@@ -1,23 +1,19 @@
+import { Effect } from 'effect'
 import { NextResponse } from 'next/server'
 import { generateNodeSplitImages } from '@/features/asset-extraction/store'
+import { notFound } from '@/server/errors'
+import { runRoute } from '@/server/runtime'
 
 export async function POST(
   _req: Request,
   { params }: { params: Promise<{ projectId: string; screenId: string; nodeId: string }> },
 ) {
-  try {
-    const { projectId, screenId, nodeId } = await params
-    const workspace = await generateNodeSplitImages({
-      projectId,
-      screenId,
-      parentNodeId: nodeId,
-    })
-    return NextResponse.json(workspace)
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Split image generation failed.'
-    return NextResponse.json(
-      { error: message },
-      { status: message.includes('does not have a split') ? 404 : 500 },
-    )
-  }
+  const { projectId, screenId, nodeId } = await params
+  return runRoute(
+    generateNodeSplitImages({ projectId, screenId, parentNodeId: nodeId }).pipe(
+      Effect.map((workspace) => NextResponse.json(workspace)),
+      Effect.catchTag('SplitMissing', (missing) => Effect.fail(notFound(missing.message))),
+    ),
+    { fallback: 'Split image generation failed.' },
+  )
 }

@@ -1,6 +1,7 @@
 import { resolveObject } from './path'
 import type { SceneJson, SceneObject } from '@/types/scene'
 
+// A plain interface: editor state in the browser, never decoded.
 export interface DragTarget {
   path: string
   object: SceneObject

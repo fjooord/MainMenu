@@ -1,3 +1,9 @@
+// The types the window and main share. The message types come from the Schemas
+// in desktop/main/ipc-schema.mts through type-only imports: this file compiles to
+// CommonJS for the preload, and Node 20 cannot require() the ESM-only effect.
+import type * as Ipc from '../main/ipc-schema.mjs'
+
+// MainMenuAppInfo stays an interface: main builds it and never decodes it.
 export interface MainMenuAppInfo {
   productName: 'Main Menu'
   version: string
@@ -7,21 +13,9 @@ export interface MainMenuAppInfo {
   rendererUrl: string
 }
 
-export type MainMenuCommand = 'save-scene' | 'export-project' | 'deploy-project' | 'open-project'
-
-export interface MainMenuCommandEvent {
-  command: MainMenuCommand
-}
-
-export interface MainMenuAgentContext {
-  projectId: string | null
-  sceneId: string
-  selectedPath: string | null
-  selectedId: string | null
-  selectedName: string | null
-  selectedType: string | null
-  selectedAsset: string | null
-}
+export type MainMenuCommand = typeof Ipc.MainMenuCommand.Type
+export type MainMenuCommandEvent = typeof Ipc.MainMenuCommandEvent.Type
+export type MainMenuAgentContext = typeof Ipc.MainMenuAgentContext.Type
 
 export const MAIN_MENU_AGENT_MODEL = {
   id: 'openai-codex/gpt-5.5',
@@ -58,35 +52,10 @@ export function mainMenuAgentThinkingLevelOption(
   )
 }
 
-export interface MainMenuAgentPromptRequest {
-  message: string
-  context: MainMenuAgentContext
-  thinkingLevel?: MainMenuAgentThinkingLevel
-}
-
-export interface MainMenuAgentMessage {
-  id: string
-  role: 'user' | 'assistant' | 'tool' | 'system' | 'error'
-  text: string
-  timestamp: number
-}
-
-export interface MainMenuAgentState {
-  status: 'idle' | 'running' | 'starting' | 'error'
-  messages: MainMenuAgentMessage[]
-  modelId: MainMenuAgentModelId
-  thinkingLevel: MainMenuAgentThinkingLevel
-  cwd: string | null
-  sessionId: string | null
-  sessionFile: string | null
-  activeTool: string | null
-  error: string | null
-}
-
-export interface MainMenuAgentEvent {
-  type: 'state'
-  state: MainMenuAgentState
-}
+export type MainMenuAgentPromptRequest = typeof Ipc.MainMenuAgentPromptRequest.Type
+export type MainMenuAgentMessage = typeof Ipc.MainMenuAgentMessage.Type
+export type MainMenuAgentState = typeof Ipc.MainMenuAgentState.Type
+export type MainMenuAgentEvent = typeof Ipc.MainMenuAgentEvent.Type
 
 export interface MainMenuBridge {
   app: {

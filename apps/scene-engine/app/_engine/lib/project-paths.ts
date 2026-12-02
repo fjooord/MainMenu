@@ -5,22 +5,28 @@ import {
   type WorkspaceCatalogResult,
 } from '@/lib/workspace-catalog'
 import type { AssetType } from '@/types/scene'
+import { Schema } from "effect"
+import { invariant } from '@/lib/invariant'
 
 export const PROJECT_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
-export type ProjectLayout = 'external'
-export type ProjectSource = 'catalog'
+export const ProjectLayout = Schema.Literal("external")
+export type ProjectLayout = typeof ProjectLayout.Type
+export const ProjectSource = Schema.Literal("catalog")
+export type ProjectSource = typeof ProjectSource.Type
 
-export interface ProjectRootDescriptor {
-  id: string
-  name?: string
-  description?: string
-  root: string
-  source: ProjectSource
-  layout: ProjectLayout
-  catalogPath?: string
-}
+export const ProjectRootDescriptor = Schema.Struct({
+  id: Schema.mutableKey(Schema.String),
+  name: Schema.mutableKey(Schema.optionalKey(Schema.String)),
+  description: Schema.mutableKey(Schema.optionalKey(Schema.String)),
+  root: Schema.mutableKey(Schema.String),
+  source: Schema.mutableKey(ProjectSource),
+  layout: Schema.mutableKey(ProjectLayout),
+  catalogPath: Schema.mutableKey(Schema.optionalKey(Schema.String))
+})
+export type ProjectRootDescriptor = typeof ProjectRootDescriptor.Type
 
+// A plain interface: it holds the catalog result, which no decoder reads.
 export interface ProjectDiscoveryResult {
   catalog: WorkspaceCatalogResult
   projects: ProjectRootDescriptor[]
@@ -51,8 +57,8 @@ export function discoverProjectRoots(): ProjectDiscoveryResult {
   const catalog = loadWorkspaceCatalog()
   const projects: ProjectRootDescriptor[] = catalog.projects.map((project) => ({
     id: project.id,
-    name: project.name,
-    description: project.description,
+    ...(project.name !== undefined ? { name: project.name } : {}),
+    ...(project.description !== undefined ? { description: project.description } : {}),
     root: project.root,
     source: 'catalog',
     layout: 'external',
@@ -80,10 +86,14 @@ export function resolveProjectRootDescriptor(projectId?: string | null): Project
   return discovered.projects.find((project) => project.id === id) ?? null
 }
 
+/** True when the id can name a scene folder. Check ids from requests and manifests with it first. */
+export function isSceneId(sceneId: string): boolean {
+  return PROJECT_ID_RE.test(sceneId)
+}
+
+// Every caller checks the id with isSceneId (or PROJECT_ID_RE) before it asks for a scene path.
 function assertSceneId(sceneId: string) {
-  if (!PROJECT_ID_RE.test(sceneId)) {
-    throw new Error(`Invalid scene id: ${sceneId}`)
-  }
+  invariant(isSceneId(sceneId), `Invalid scene id: ${sceneId}`)
 }
 
 function safeJoin(root: string, parts: string[]): string | null {

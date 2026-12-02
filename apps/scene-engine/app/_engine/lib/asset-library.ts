@@ -1,14 +1,17 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { Data, Effect, Schema } from 'effect'
+import { fsSync } from '@/server/errors'
+import { runServerSync } from '@/server/runtime'
 import { defaultProjectId, discoverProjects, loadProject } from '@/lib/scenes'
-import { resolveProjectPaths, type ProjectPaths } from '@/lib/project-paths'
-import type {
+import { isSceneId, resolveProjectPaths, type ProjectPaths } from '@/lib/project-paths'
+import {
   AssetContainer,
-  AssetLibraryRecord,
-  AssetType,
-  AssetUsageLocation,
-  SceneJson,
-  SceneObject,
+  type AssetLibraryRecord,
+  type AssetType,
+  type AssetUsageLocation,
+  type SceneJson,
+  type SceneObject,
 } from '@/types/scene'
 
 const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -17,26 +20,63 @@ function selectedProjectId(projectId?: string | null) {
   return projectId ?? defaultProjectId()
 }
 
-export function assetRegistryPath(projectId?: string | null) {
-  const selected = selectedProjectId(projectId)
-  const paths = resolveProjectPaths(selected)
-  if (!selected || !paths) {
-    throw new Error('A catalog-backed project is required to resolve the asset registry.')
-  }
-  return paths.assetRegistryFile
-}
+/** The asset registry needs a project from the catalog, and none was found. */
+export class ProjectRequired extends Data.TaggedError('ProjectRequired')<{ readonly message: string }> {}
 
-export function readAssetRegistry(projectId?: string | null): Record<string, AssetContainer> {
-  const file = assetRegistryPath(projectId)
-  if (!existsSync(file)) return {}
-  return JSON.parse(readFileSync(file, 'utf-8')) as Record<string, AssetContainer>
-}
+/** assets.json is not valid JSON, or an entry does not match AssetContainer. */
+export class AssetRegistryInvalid extends Data.TaggedError('AssetRegistryInvalid')<{
+  readonly file: string
+  readonly message: string
+}> {}
 
-export function writeAssetRegistry(
+const AssetRegistryJson = Schema.fromJsonString(Schema.Record(Schema.String, AssetContainer))
+
+export const assetRegistryPathEffect = (projectId?: string | null) =>
+  Effect.gen(function* () {
+    const selected = selectedProjectId(projectId)
+    const paths = resolveProjectPaths(selected)
+    if (!selected || !paths) {
+      return yield* new ProjectRequired({
+        message: 'A catalog-backed project is required to resolve the asset registry.',
+      })
+    }
+    return paths.assetRegistryFile
+  })
+
+export const readAssetRegistryEffect = Effect.fn('readAssetRegistry')(function* (projectId?: string | null) {
+  const file = yield* assetRegistryPathEffect(projectId)
+  if (!existsSync(file)) return {} as Record<string, AssetContainer>
+  const text = yield* fsSync('read', file, () => readFileSync(file, 'utf-8'))
+  yield* Schema.decodeUnknownEffect(AssetRegistryJson)(text).pipe(
+    Effect.mapError((issue) => new AssetRegistryInvalid({ file, message: issue.message })),
+  )
+  // The decode checks every entry. Keep the parsed entries as they are, so a
+  // write-back keeps keys that AssetContainer does not name.
+  const entries: Record<string, AssetContainer> = JSON.parse(text)
+  return entries
+})
+
+export const writeAssetRegistryEffect = Effect.fn('writeAssetRegistry')(function* (
   registry: Record<string, AssetContainer>,
   projectId?: string | null,
 ) {
-  writeFileSync(assetRegistryPath(projectId), JSON.stringify(registry, null, 2) + '\n', 'utf-8')
+  const file = yield* assetRegistryPathEffect(projectId)
+  yield* fsSync('write', file, () => writeFileSync(file, JSON.stringify(registry, null, 2) + '\n', 'utf-8'))
+})
+
+/** Sync facade of assetRegistryPathEffect. */
+export function assetRegistryPath(projectId?: string | null): string {
+  return runServerSync(assetRegistryPathEffect(projectId))
+}
+
+/** Sync facade of readAssetRegistryEffect. */
+export function readAssetRegistry(projectId?: string | null): Record<string, AssetContainer> {
+  return runServerSync(readAssetRegistryEffect(projectId))
+}
+
+/** Sync facade of writeAssetRegistryEffect. */
+export function writeAssetRegistry(registry: Record<string, AssetContainer>, projectId?: string | null): void {
+  runServerSync(writeAssetRegistryEffect(registry, projectId))
 }
 
 export function assetLabel(id: string, entry: AssetContainer): string {
@@ -66,6 +106,7 @@ function projectIdsForEntry(entry: AssetContainer, projectId: string): string[] 
 }
 
 function readScene(projectPaths: ProjectPaths, sceneId: string): SceneJson | null {
+  if (!isSceneId(sceneId)) return null
   const file = projectPaths.sceneFile(sceneId)
   if (!existsSync(file)) return null
   try {
@@ -180,14 +221,29 @@ export function collectAssetUsage(
   return usage
 }
 
-export function listAssetLibrary(options: {
+export interface AssetLibraryOptions {
   type?: AssetType | null
   projectId?: string | null
   includeUsage?: boolean
-} = {}): AssetLibraryRecord[] {
+}
+
+export const listAssetLibraryEffect = Effect.fn('listAssetLibrary')(function* (options: AssetLibraryOptions = {}) {
   const projectId = selectedProjectId(options.projectId)
-  if (!projectId) return []
-  const registry = readAssetRegistry(projectId)
+  if (!projectId) return [] as AssetLibraryRecord[]
+  const registry = yield* readAssetRegistryEffect(projectId)
+  return libraryRecords(registry, projectId, options)
+})
+
+/** Sync facade of listAssetLibraryEffect, for the React server components. */
+export function listAssetLibrary(options: AssetLibraryOptions = {}): AssetLibraryRecord[] {
+  return runServerSync(listAssetLibraryEffect(options))
+}
+
+function libraryRecords(
+  registry: Record<string, AssetContainer>,
+  projectId: string,
+  options: AssetLibraryOptions,
+): AssetLibraryRecord[] {
   const usage = options.includeUsage ? collectAssetUsage(registry, projectId) : new Map<string, AssetUsageLocation[]>()
 
   return Object.entries(registry)
@@ -202,7 +258,7 @@ export function listAssetLibrary(options: {
         scope: 'project' as const,
         projectIds: projectIdsForEntry(entry, projectId),
         usageCount: locations.length,
-        usage: options.includeUsage ? locations : undefined,
+        ...(options.includeUsage ? { usage: locations } : {}),
       }
     })
     .sort((a, b) => a.type.localeCompare(b.type) || a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
@@ -212,7 +268,7 @@ export function projectAssetUsage(projectId: string): AssetLibraryRecord[] {
   return listAssetLibrary({ projectId, includeUsage: true })
     .map((asset) => ({
       ...asset,
-      usage: asset.usage?.filter((location) => location.projectId === projectId),
+      ...(asset.usage ? { usage: asset.usage.filter((location) => location.projectId === projectId) } : {}),
       usageCount: asset.usage?.filter((location) => location.projectId === projectId).length ?? 0,
     }))
     .filter((asset) => (asset.usageCount ?? 0) > 0)

@@ -1,5 +1,8 @@
 import { readdir } from 'node:fs/promises'
 import path from 'node:path'
+import { Effect } from 'effect'
+import { fsTry } from '@/server/errors'
+import { runServer } from '@/server/runtime'
 import { defaultProjectId } from '@/lib/scenes'
 import { projectApiUrl, resolveProjectPaths } from '@/lib/project-paths'
 import type { AssetContainer } from '@/types/scene'
@@ -38,9 +41,7 @@ function titleCase(value: string): string {
 }
 
 function inferFamily(relativeFile: string): string {
-  const parts = relativeFile.split(path.sep)
-  if (parts.length > 1) return titleCase(parts[0])
-  return titleCase(parts[0])
+  return titleCase(relativeFile.split(path.sep)[0] ?? relativeFile)
 }
 
 function inferWeight(filename: string): number {
@@ -55,35 +56,46 @@ function toPublicUrl(baseUrl: string, relativeFile: string): string {
   return `${baseUrl}/${encoded}`
 }
 
-async function walkFonts(absDir: string, relDir = ''): Promise<string[]> {
-  let entries
-  try {
-    entries = await readdir(absDir, { withFileTypes: true })
-  } catch {
-    return []
-  }
-
-  const files: string[] = []
-  for (const entry of entries) {
-    if (entry.name.startsWith('.')) continue
-    const childRel = relDir ? path.join(relDir, entry.name) : entry.name
-    const childAbs = path.join(absDir, entry.name)
-    if (entry.isDirectory()) {
-      files.push(...await walkFonts(childAbs, childRel))
-    } else if (entry.isFile() && FONT_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
-      files.push(childRel)
+// The font files under absDir, as paths relative to it. A folder that cannot be read has none.
+const walkFonts = (absDir: string, relDir = ''): Effect.Effect<string[]> =>
+  Effect.gen(function* () {
+    const entries = yield* fsTry('readdir', absDir, () => readdir(absDir, { withFileTypes: true })).pipe(
+      Effect.orElseSucceed(() => []),
+    )
+    const files: string[] = []
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue
+      const childRel = relDir ? path.join(relDir, entry.name) : entry.name
+      const childAbs = path.join(absDir, entry.name)
+      if (entry.isDirectory()) {
+        files.push(...(yield* walkFonts(childAbs, childRel)))
+      } else if (entry.isFile() && FONT_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+        files.push(childRel)
+      }
     }
-  }
-  return files
+    return files
+  })
+
+export interface FontDiscoveryOptions {
+  urlMode?: 'logical' | 'project-api'
 }
 
-export async function discoverProjectFontAssets(
+/** Promise facade of discoverProjectFontAssetsEffect. */
+export function discoverProjectFontAssets(
   projectId?: string | null,
-  options: { urlMode?: 'logical' | 'project-api' } = {},
+  options: FontDiscoveryOptions = {},
 ): Promise<Record<string, AssetContainer>> {
+  return runServer(discoverProjectFontAssetsEffect(projectId, options))
+}
+
+export const discoverProjectFontAssetsEffect = Effect.fn('discoverProjectFontAssets')(function* (
+  projectId?: string | null,
+  options: FontDiscoveryOptions = {},
+) {
   const selectedProjectId = projectId ?? defaultProjectId()
   const paths = resolveProjectPaths(selectedProjectId)
-  if (!paths) return {}
+  const registry: Record<string, AssetContainer> = {}
+  if (!paths) return registry
 
   const logicalSources = [
     { absDir: paths.fontsRoot, baseUrl: '/fonts', idPrefix: 'font' },
@@ -99,10 +111,9 @@ export async function discoverProjectFontAssets(
       baseUrl: projectApiUrl(selectedProjectId, source.baseUrl) ?? source.baseUrl,
     }
   })
-  const registry: Record<string, AssetContainer> = {}
 
   for (const source of sources) {
-    const files = await walkFonts(source.absDir)
+    const files = yield* walkFonts(source.absDir)
     for (const file of files) {
       const filename = path.basename(file)
       const id = slugify(`${source.idPrefix}-${file}`)
@@ -118,4 +129,4 @@ export async function discoverProjectFontAssets(
   }
 
   return registry
-}
+})

@@ -15,6 +15,7 @@ export function loadComponentSchema(modulePath: string): Promise<PropertySchema 
   const cached = moduleCache.get(modulePath)
   if (cached) return cached
 
+  // Browser code for the editor's React hook; it moves with the UI in batch 5.3.
   const promise = (async (): Promise<PropertySchema | null> => {
     try {
       const res = await fetch(resolveRuntimeUrl(modulePath))

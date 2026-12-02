@@ -2,6 +2,7 @@ import { readdirSync, statSync, existsSync, readFileSync } from 'node:fs'
 import type { ProjectManifest } from '@/types/scene'
 import {
   PROJECT_ID_RE,
+  isSceneId,
   createProjectPaths,
   defaultProjectRootDescriptor,
   discoverProjectRoots,
@@ -10,7 +11,9 @@ import {
   type ProjectLayout,
 } from '@/lib/project-paths'
 import type { WorkspaceCatalogDiagnostic } from '@/lib/workspace-catalog'
+import { Schema } from "effect"
 
+// A plain interface: it is built here from the catalog, never decoded.
 export interface ProjectDescriptor {
   id: string
   name: string
@@ -22,13 +25,15 @@ export interface ProjectDescriptor {
   description?: string
 }
 
-export interface SceneDescriptor {
-  id: string
-  name: string
-  objectCount: number
-  isEntry: boolean
-}
+export const SceneDescriptor = Schema.Struct({
+  id: Schema.mutableKey(Schema.String),
+  name: Schema.mutableKey(Schema.String),
+  objectCount: Schema.mutableKey(Schema.Number),
+  isEntry: Schema.mutableKey(Schema.Boolean)
+})
+export type SceneDescriptor = typeof SceneDescriptor.Type
 
+// A plain interface, like ProjectDescriptor.
 export interface ProjectDiscoveryWithDiagnostics {
   projects: ProjectDescriptor[]
   diagnostics: WorkspaceCatalogDiagnostic[]
@@ -78,7 +83,7 @@ export function discoverProjectsWithDiagnostics(): ProjectDiscoveryWithDiagnosti
       root: descriptor.root,
       source: descriptor.source,
       layout: descriptor.layout,
-      description: descriptor.description,
+      ...(descriptor.description !== undefined ? { description: descriptor.description } : {}),
     })
   }
 
@@ -118,7 +123,7 @@ export function discoverScenes(projectId?: string | null): SceneDescriptor[] {
   if (project) {
     const out: SceneDescriptor[] = []
     for (const ref of project.scenes) {
-      const scene = paths ? readSceneFile(paths.sceneFile(ref.id)) : null
+      const scene = paths && isSceneId(ref.id) ? readSceneFile(paths.sceneFile(ref.id)) : null
       out.push({
         id: ref.id,
         name: ref.name ?? scene?.name ?? ref.id,

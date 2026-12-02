@@ -1,13 +1,18 @@
+import { Effect } from 'effect'
 import { NextResponse } from 'next/server'
 import JSZip from 'jszip'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { loadProject } from '@/lib/scenes'
-import { discoverProjectFontAssets } from '@/lib/font-discovery'
+import { discoverProjectFontAssetsEffect } from '@/lib/font-discovery'
 import { collectExportGraph, moduleDirectoryForEntry } from '@/lib/export-reachability'
-import { resolveProjectPaths, type ProjectPaths } from '@/lib/project-paths'
-import type { AssetContainer, ModuleEntry, ProjectManifest } from '@/types/scene'
+import { isSceneId, resolveProjectPaths, type ProjectPaths } from '@/lib/project-paths'
+import { badRequest, FileError, fsTry, notFound, RouteFailure } from '@/server/errors'
+import { parseChecked } from '@/server/json'
+import { runRoute } from '@/server/runtime'
+import { AssetContainer, ModuleEntry, type ProjectManifest } from '@/types/scene'
+import { Schema } from 'effect'
 
 const LEGACY_PUBLIC_PATH_REWRITES = new Map<string, string>([
   ['/generation/inputs/extras/test-fire.mp4', '/assets/video/test-fire.mp4'],
@@ -27,40 +32,42 @@ function rewriteStandaloneTextAsset(text: string): string {
   return next
 }
 
-async function addFileToZip(
-  zip: JSZip,
-  absPath: string,
-  zipPath: string,
-  options: { rewriteText?: boolean; manifest?: Map<string, number> } = {},
-) {
-  if (options.rewriteText && isTextRewriteCandidate(absPath)) {
-    const text = rewriteStandaloneTextAsset(await readFile(absPath, 'utf-8'))
-    zip.file(zipPath, text)
-    options.manifest?.set(zipPath, Buffer.byteLength(text))
-    return
-  }
-  const buf = await readFile(absPath)
-  zip.file(zipPath, buf)
-  options.manifest?.set(zipPath, buf.byteLength)
+interface ZipCopyOptions {
+  rewriteText?: boolean
+  manifest?: Map<string, number>
 }
 
-async function addDirToZip(
+const addFileToZip = (zip: JSZip, absPath: string, zipPath: string, options: ZipCopyOptions = {}) =>
+  Effect.gen(function* () {
+    if (options.rewriteText && isTextRewriteCandidate(absPath)) {
+      const text = rewriteStandaloneTextAsset(yield* fsTry('read', absPath, () => readFile(absPath, 'utf-8')))
+      zip.file(zipPath, text)
+      options.manifest?.set(zipPath, Buffer.byteLength(text))
+      return
+    }
+    const buf = yield* fsTry('read', absPath, () => readFile(absPath))
+    zip.file(zipPath, buf)
+    options.manifest?.set(zipPath, buf.byteLength)
+  })
+
+const addDirToZip = (
   zip: JSZip,
   absDir: string,
   zipDir: string,
-  options: { rewriteText?: boolean; manifest?: Map<string, number> } = {},
-) {
-  const entries = await readdir(absDir, { withFileTypes: true })
-  for (const entry of entries) {
-    const childAbs = path.join(absDir, entry.name)
-    const childZip = zipDir ? `${zipDir}/${entry.name}` : entry.name
-    if (entry.isDirectory()) {
-      await addDirToZip(zip, childAbs, childZip, options)
-    } else if (entry.isFile()) {
-      await addFileToZip(zip, childAbs, childZip, options)
+  options: ZipCopyOptions = {},
+): Effect.Effect<void, FileError> =>
+  Effect.gen(function* () {
+    const entries = yield* fsTry('readdir', absDir, () => readdir(absDir, { withFileTypes: true }))
+    for (const entry of entries) {
+      const childAbs = path.join(absDir, entry.name)
+      const childZip = zipDir ? `${zipDir}/${entry.name}` : entry.name
+      if (entry.isDirectory()) {
+        yield* addDirToZip(zip, childAbs, childZip, options)
+      } else if (entry.isFile()) {
+        yield* addFileToZip(zip, childAbs, childZip, options)
+      }
     }
-  }
-}
+  })
 
 function rewriteAbsoluteToRelative(text: string): string {
   return text.replace(/(["'(])\/(assets|modules|fonts)\//g, '$1./$2/')
@@ -104,17 +111,6 @@ function collectPublicReferences(value: unknown, refs: Set<string>) {
   }
 }
 
-async function collectPublicReferencesFromDir(absDir: string, refs: Set<string>) {
-  const entries = await readdir(absDir, { withFileTypes: true })
-  for (const entry of entries) {
-    const childAbs = path.join(absDir, entry.name)
-    if (entry.isDirectory()) {
-      await collectPublicReferencesFromDir(childAbs, refs)
-    } else if (entry.isFile() && isTextRewriteCandidate(childAbs)) {
-      collectPublicReferences(await readFile(childAbs, 'utf-8'), refs)
-    }
-  }
-}
 
 function publicFilePath(webPath: string): string {
   return webPath
@@ -154,7 +150,7 @@ function findSceneCss(projectPaths: ProjectPaths, sceneId: string): string | nul
 function renderPageHtml(input: {
   project: ProjectManifest
   sceneId: string
-  sceneName?: string
+  sceneName?: string | undefined
   scriptSrc: string
   assetPrefix: string
   faviconHref: string | null
@@ -235,15 +231,16 @@ ${cssLink}</head>
 `
 }
 
-async function addScenePageToZip(input: {
+const addScenePageToZip = (input: {
   zip: JSZip
   projectPaths: ProjectPaths
   project: ProjectManifest
   sceneId: string
-  sceneName?: string
+  sceneName?: string | undefined
   routeDir: string
   manifest?: Map<string, number>
-}) {
+}) =>
+  Effect.gen(function* () {
   const { zip, projectPaths, project, sceneId, sceneName, routeDir, manifest } = input
   const cssAbs = findSceneCss(projectPaths, sceneId)
   // Use absolute paths so pages served at /sceneId (no trailing slash) resolve correctly
@@ -252,7 +249,7 @@ async function addScenePageToZip(input: {
   // scene.css is at /<sceneId>/scene.css for scene pages, /scene.css for entry at root
   const sceneCssHref = routeDir ? `/${routeDir}scene.css` : '/scene.css'
   if (cssAbs) {
-    const cssBuf = await readFile(cssAbs)
+    const cssBuf = yield* fsTry('read', cssAbs, () => readFile(cssAbs))
     const sceneCssZipPath = `${routeDir}scene.css`
     zip.file(sceneCssZipPath, cssBuf)
     manifest?.set(sceneCssZipPath, cssBuf.byteLength)
@@ -270,55 +267,66 @@ async function addScenePageToZip(input: {
       sceneCssHref,
     }),
   )
-}
+  })
 
-async function copyRendererToZip(zip: JSZip, absDir: string, zipDir: string) {
-  const entries = await readdir(absDir, { withFileTypes: true })
-  for (const entry of entries) {
-    const childAbs = path.join(absDir, entry.name)
-    const childZip = `${zipDir}/${entry.name}`
-    if (entry.isDirectory()) {
-      await copyRendererToZip(zip, childAbs, childZip)
-    } else if (entry.isFile()) {
-      const text = await readFile(childAbs, 'utf-8')
-      zip.file(childZip, rewriteAbsoluteToRelative(text))
+const copyRendererToZip = (zip: JSZip, absDir: string, zipDir: string): Effect.Effect<void, FileError> =>
+  Effect.gen(function* () {
+    const entries = yield* fsTry('readdir', absDir, () => readdir(absDir, { withFileTypes: true }))
+    for (const entry of entries) {
+      const childAbs = path.join(absDir, entry.name)
+      const childZip = `${zipDir}/${entry.name}`
+      if (entry.isDirectory()) {
+        yield* copyRendererToZip(zip, childAbs, childZip)
+      } else if (entry.isFile()) {
+        const text = yield* fsTry('read', childAbs, () => readFile(childAbs, 'utf-8'))
+        zip.file(childZip, rewriteAbsoluteToRelative(text))
+      }
     }
-  }
+  })
+
+const readRegistry = <S extends Schema.Codec<unknown, unknown>>(schema: S, file: string) =>
+  Effect.gen(function* () {
+    const text = existsSync(file) ? yield* fsTry('read', file, () => readFile(file, 'utf-8')) : '{}'
+    return yield* parseChecked(schema, text).pipe(
+      Effect.mapError((error) => new RouteFailure({ status: 500, error: `${file}: ${error.message}` })),
+    )
+  })
+
+export function POST(req: Request) {
+  return runRoute(exportProject(req), { fallback: 'Export failed' })
 }
 
-export async function POST(req: Request) {
-  try {
+const exportProject = (req: Request) =>
+  Effect.gen(function* () {
     const selectedProjectId = new URL(req.url).searchParams.get('project')
     const project = loadProject(selectedProjectId)
     const selectedProjectPaths = resolveProjectPaths(selectedProjectId)
-    if (!project) {
-      return NextResponse.json({ error: 'project.json not found' }, { status: 400 })
-    }
-    if (!selectedProjectPaths) {
-      return NextResponse.json({ error: 'Project not found' }, { status: 404 })
-    }
+    if (!project) return yield* badRequest('project.json not found')
+    if (!selectedProjectPaths) return yield* notFound('Project not found')
     if (!project.scenes.some((scene) => scene.id === project.entry)) {
-      return NextResponse.json({ error: `project.entry '${project.entry}' is not listed in project.scenes` }, { status: 400 })
+      return yield* badRequest(`project.entry '${project.entry}' is not listed in project.scenes`)
     }
     const activeSceneRefs = project.scenes.filter((scene) => scene.active !== false && scene.export !== false)
     if (!activeSceneRefs.some((scene) => scene.id === project.entry)) {
-      return NextResponse.json({ error: `project.entry '${project.entry}' is not active for export` }, { status: 400 })
+      return yield* badRequest(`project.entry '${project.entry}' is not active for export`)
     }
+    const badScene = activeSceneRefs.find((scene) => !isSceneId(scene.id))
+    if (badScene) return yield* new RouteFailure({ status: 500, error: `Invalid scene id: ${badScene.id}` })
 
     const zip = new JSZip()
     const manifest = new Map<string, number>()
     const appRoot = process.cwd()
-    const assetsRegRaw = existsSync(selectedProjectPaths.assetRegistryFile)
-      ? await readFile(selectedProjectPaths.assetRegistryFile, 'utf-8')
-      : '{}'
-    const modulesRegRaw = existsSync(selectedProjectPaths.moduleRegistryFile)
-      ? await readFile(selectedProjectPaths.moduleRegistryFile, 'utf-8')
-      : '{}'
-    const discoveredFonts = await discoverProjectFontAssets(project.id, { urlMode: 'logical' })
-    const assetsReg = JSON.parse(assetsRegRaw) as Record<string, AssetContainer>
-    const modulesReg = JSON.parse(modulesRegRaw) as Record<string, ModuleEntry>
+    const assetsReg = yield* readRegistry(
+      Schema.Record(Schema.String, AssetContainer),
+      selectedProjectPaths.assetRegistryFile,
+    )
+    const modulesReg = yield* readRegistry(
+      Schema.Record(Schema.String, ModuleEntry),
+      selectedProjectPaths.moduleRegistryFile,
+    )
+    const discoveredFonts = yield* discoverProjectFontAssetsEffect(project.id, { urlMode: 'logical' })
     const exportedProject: ProjectManifest = { ...project, scenes: activeSceneRefs }
-    const graph = await collectExportGraph({
+    const graph = yield* collectExportGraph({
       projectPaths: selectedProjectPaths,
       project: exportedProject,
       assetsRegistry: assetsReg,
@@ -336,13 +344,14 @@ export async function POST(req: Request) {
       sceneNames.set(sceneFile.id, sceneFile.name)
     }
 
-    await copyRendererToZip(zip, path.join(appRoot, 'app/_engine/renderer'), 'renderer')
+    yield* copyRendererToZip(zip, path.join(appRoot, 'app/_engine/renderer'), 'renderer')
 
-    zip.file('boot.js', await readFile(path.join(appRoot, 'app/_engine/export/boot.js')))
-    zip.file('Makefile', await readFile(path.join(appRoot, 'app/_engine/export/Makefile'), 'utf-8'))
-    zip.file('server.mjs', await readFile(path.join(appRoot, 'app/_engine/export/server.mjs'), 'utf-8'))
+    const exportDir = path.join(appRoot, 'app/_engine/export')
+    zip.file('boot.js', yield* fsTry('read', exportDir, () => readFile(path.join(exportDir, 'boot.js'))))
+    zip.file('Makefile', yield* fsTry('read', exportDir, () => readFile(path.join(exportDir, 'Makefile'), 'utf-8')))
+    zip.file('server.mjs', yield* fsTry('read', exportDir, () => readFile(path.join(exportDir, 'server.mjs'), 'utf-8')))
 
-    await addScenePageToZip({
+    yield* addScenePageToZip({
       zip,
       projectPaths: selectedProjectPaths,
       project: exportedProject,
@@ -352,7 +361,7 @@ export async function POST(req: Request) {
       manifest,
     })
     for (const ref of exportedProject.scenes) {
-      await addScenePageToZip({
+      yield* addScenePageToZip({
         zip,
         projectPaths: selectedProjectPaths,
         project: exportedProject,
@@ -374,10 +383,10 @@ export async function POST(req: Request) {
         if (copiedAssetDirs.has(containingDir)) continue
         copiedAssetDirs.add(containingDir)
         const sourceDir = selectedProjectPaths.resolveLogicalFile(`/${containingDir}`)
-        if (sourceDir) await addDirToZip(zip, sourceDir, containingDir, { rewriteText: true, manifest })
+        if (sourceDir) yield* addDirToZip(zip, sourceDir, containingDir, { rewriteText: true, manifest })
       } else {
         const sourceFile = selectedProjectPaths.resolveLogicalFile(entry.file)
-        if (sourceFile) await addFileToZip(zip, sourceFile, stripped, { rewriteText: true, manifest })
+        if (sourceFile) yield* addFileToZip(zip, sourceFile, stripped, { rewriteText: true, manifest })
       }
     }
 
@@ -389,25 +398,25 @@ export async function POST(req: Request) {
       if (copiedModuleDirs.has(containingDir)) continue
       copiedModuleDirs.add(containingDir)
       const moduleDir = selectedProjectPaths.resolveLogicalFile(`/${containingDir}`)
-      if (moduleDir) await addDirToZip(zip, moduleDir, containingDir, { rewriteText: true, manifest })
+      if (moduleDir) yield* addDirToZip(zip, moduleDir, containingDir, { rewriteText: true, manifest })
     }
 
     for (const entry of Object.values(graph.fontsRegistry)) {
       if (!entry.file?.startsWith('/')) continue
       const stripped = publicFilePath(entry.file)
       const sourceFile = selectedProjectPaths.resolveLogicalFile(entry.file)
-      if (sourceFile) await addFileToZip(zip, sourceFile, stripped, { rewriteText: true, manifest })
+      if (sourceFile) yield* addFileToZip(zip, sourceFile, stripped, { rewriteText: true, manifest })
     }
 
     for (const ref of graph.publicFiles) {
       const stripped = publicFilePath(ref)
       const abs = selectedProjectPaths.resolveLogicalFile(ref)
       if (!abs || !existsSync(abs)) continue
-      const info = await stat(abs)
+      const info = yield* fsTry('stat', abs, () => stat(abs))
       if (info.isDirectory()) {
-        await addDirToZip(zip, abs, stripped, { rewriteText: true, manifest })
+        yield* addDirToZip(zip, abs, stripped, { rewriteText: true, manifest })
       } else if (info.isFile()) {
-        await addFileToZip(zip, abs, stripped, { rewriteText: true, manifest })
+        yield* addFileToZip(zip, abs, stripped, { rewriteText: true, manifest })
       }
     }
 
@@ -482,7 +491,10 @@ export async function POST(req: Request) {
       excludedFontIds: graph.excludedFontIds,
     }, null, 2) + '\n')
 
-    const buf = await zip.generateAsync({ type: 'nodebuffer' })
+    const buf = yield* Effect.tryPromise({
+      try: () => zip.generateAsync({ type: 'nodebuffer' }),
+      catch: (cause) => new RouteFailure({ status: 500, error: cause instanceof Error ? cause.message : 'Export failed' }),
+    })
 
     return new NextResponse(new Uint8Array(buf), {
       status: 200,
@@ -491,10 +503,4 @@ export async function POST(req: Request) {
         'Content-Disposition': `attachment; filename="${project.id}.zip"`,
       },
     })
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Export failed' },
-      { status: 500 },
-    )
-  }
-}
+  })

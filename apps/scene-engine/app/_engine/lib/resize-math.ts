@@ -1,20 +1,25 @@
-export type HandleId = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
+import { Schema } from "effect"
 
-export interface ResizeStart {
-  x: number
-  y: number
-  width: number
-  height: number
-  anchorOffsetX: number
-  anchorOffsetY: number
-}
+export const HandleId = Schema.Literals(["nw", "n", "ne", "e", "se", "s", "sw", "w"])
+export type HandleId = typeof HandleId.Type
 
-export interface ResizeResult {
-  x: number
-  y: number
-  width: number
-  height: number
-}
+export const ResizeStart = Schema.Struct({
+  x: Schema.mutableKey(Schema.Number),
+  y: Schema.mutableKey(Schema.Number),
+  width: Schema.mutableKey(Schema.Number),
+  height: Schema.mutableKey(Schema.Number),
+  anchorOffsetX: Schema.mutableKey(Schema.Number),
+  anchorOffsetY: Schema.mutableKey(Schema.Number)
+})
+export type ResizeStart = typeof ResizeStart.Type
+
+export const ResizeResult = Schema.Struct({
+  x: Schema.mutableKey(Schema.Number),
+  y: Schema.mutableKey(Schema.Number),
+  width: Schema.mutableKey(Schema.Number),
+  height: Schema.mutableKey(Schema.Number)
+})
+export type ResizeResult = typeof ResizeResult.Type
 
 const MIN_SIZE = 1
 

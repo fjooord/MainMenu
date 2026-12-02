@@ -50,7 +50,8 @@ export function getTypeFromMime(mime: string): AssetType | null {
   return null
 }
 
-export function slugifyFilename(filename: string): { slug: string; ext: string } {
+/** The slug of an upload's file name, or null when nothing of the name is left. */
+export function slugifyFilename(filename: string): { slug: string; ext: string } | null {
   const dot = filename.lastIndexOf('.')
   const base = dot === -1 ? filename : filename.slice(0, dot)
   const ext = dot === -1 ? '' : filename.slice(dot + 1).toLowerCase()
@@ -58,9 +59,7 @@ export function slugifyFilename(filename: string): { slug: string; ext: string }
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-  if (slug === '') {
-    throw new Error('Filename slugified to empty string')
-  }
+  if (slug === '') return null
   return { slug, ext }
 }
 

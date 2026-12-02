@@ -1,44 +1,49 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import type { MainMenuAgentContext } from '../../types/main-menu'
+import { Option, Schema } from 'effect'
+import type { MainMenuAgentContext } from '../../types/main-menu.js'
 
-const WORKSPACE_CATALOG_ENV = 'SCENE_ENGINE_WORKSPACE_CATALOG'
 const DEFAULT_WORKSPACE_CATALOG = 'workspace.catalog.json'
 const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
-interface WorkspaceCatalogProject {
-  id?: unknown
-  name?: unknown
-  root?: unknown
-  enabled?: unknown
-}
+const WorkspaceCatalogProject = Schema.Struct({
+  id: Schema.mutableKey(Schema.optionalKey(Schema.Unknown)),
+  name: Schema.mutableKey(Schema.optionalKey(Schema.Unknown)),
+  root: Schema.mutableKey(Schema.optionalKey(Schema.Unknown)),
+  enabled: Schema.mutableKey(Schema.optionalKey(Schema.Unknown))
+})
+type WorkspaceCatalogProject = typeof WorkspaceCatalogProject.Type
 
-interface WorkspaceCatalogFile {
-  version?: unknown
-  activeProjectId?: unknown
-  projects?: unknown
-}
+const WorkspaceCatalogFile = Schema.Struct({
+  version: Schema.mutableKey(Schema.optionalKey(Schema.Unknown)),
+  activeProjectId: Schema.mutableKey(Schema.optionalKey(Schema.Unknown)),
+  projects: Schema.mutableKey(Schema.optionalKey(Schema.Unknown))
+})
+type WorkspaceCatalogFile = typeof WorkspaceCatalogFile.Type
 
+// ResolveInput stays an interface: it is an argument inside main, never decoded.
 interface ResolveInput {
   appRoot: string
   packagedWorkspacePath: string | null
+  /** SCENE_ENGINE_WORKSPACE_CATALOG, read once in env.mts. */
+  workspaceCatalog: string | null
   context?: MainMenuAgentContext | null
 }
 
-export interface AgentWorkspace {
-  projectId: string | null
-  name: string | null
-  cwd: string
-  source: 'catalog' | 'app-root'
-  catalogPath: string | null
-  manifestFile: string | null
-  sceneFile: string | null
-  assetRegistryFile: string | null
-  moduleRegistryFile: string | null
-}
+export const AgentWorkspace = Schema.Struct({
+  projectId: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  name: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  cwd: Schema.mutableKey(Schema.String),
+  source: Schema.mutableKey(Schema.Literals(["catalog", "app-root"])),
+  catalogPath: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  manifestFile: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  sceneFile: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  assetRegistryFile: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  moduleRegistryFile: Schema.mutableKey(Schema.NullOr(Schema.String))
+})
+export type AgentWorkspace = typeof AgentWorkspace.Type
 
-function configuredCatalogPath(appRoot: string) {
-  const configured = process.env[WORKSPACE_CATALOG_ENV]?.trim()
+function configuredCatalogPath(appRoot: string, configured: string | null) {
   if (!configured) return null
   return path.isAbsolute(configured) ? configured : path.resolve(appRoot, configured)
 }
@@ -48,19 +53,20 @@ function defaultCatalogPath(input: Pick<ResolveInput, 'appRoot' | 'packagedWorks
   return path.join(input.appRoot, DEFAULT_WORKSPACE_CATALOG)
 }
 
-function catalogPath(input: Pick<ResolveInput, 'appRoot' | 'packagedWorkspacePath'>) {
-  return configuredCatalogPath(input.appRoot) ?? defaultCatalogPath(input)
+function catalogPath(input: ResolveInput) {
+  return configuredCatalogPath(input.appRoot, input.workspaceCatalog) ?? defaultCatalogPath(input)
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
+const decodeCatalog = Schema.decodeUnknownOption(Schema.fromJsonString(WorkspaceCatalogFile))
+
 function readCatalog(file: string): WorkspaceCatalogFile | null {
   if (!existsSync(file)) return null
   try {
-    const parsed = JSON.parse(readFileSync(file, 'utf-8')) as unknown
-    return isObject(parsed) ? parsed : null
+    return Option.getOrNull(decodeCatalog(readFileSync(file, 'utf-8')))
   } catch {
     return null
   }

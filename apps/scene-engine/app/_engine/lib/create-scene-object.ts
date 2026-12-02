@@ -1,6 +1,8 @@
 import type { AssetContainer, ModuleEntry, Registry, SceneJson, SceneObjectType } from '@/types/scene'
+import { Schema } from "effect"
 
-export type AddableObjectType = 'group' | 'text' | 'video' | 'image' | 'glyph' | 'effect' | 'component' | 'audio'
+export const AddableObjectType = Schema.Literals(["group", "text", "video", "image", "glyph", "effect", "component", "audio"])
+export type AddableObjectType = typeof AddableObjectType.Type
 
 const DEFAULT_STAGE_W = 1440
 const DEFAULT_STAGE_H = 1080
